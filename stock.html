@@ -351,7 +351,20 @@ function rebuildDynamicTree(){
  // RAW 只作為 universe 尚未載入時的初始畫面，不再主導正式分類資料。
  TREE.TW=next.TW;TREE.US=next.US;
 }
-async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';
+// 精選名單的 K 線來自 history.json（每天只更新 2 次）。universe.json 每檔都有資料日期（x[10]，mm-dd），
+// 如果它比 history 最後一根 K 棒還新，就補上一根，這樣即時報價（live.json）漏抓時，也不會顯示前一天的價格。
+const mdn=t=>(+t.slice(0,2))*31+(+t.slice(3,5));
+const mdNewer=(a,b)=>{const d=(mdn(a)-mdn(b)+372)%372;return d>0&&d<180};   // 只用月-日比較，跨年也能判斷
+function mergeUniverseIntoCurated(){
+ if(!real)return;   // history.json 沒載入成功時是示範資料，不要合併
+ for(const m of ['TW','US'])for(const x of UROWS[m]||[]){
+  const t=x[10],s=S[m+x[0]];
+  if(!s||s.snap||!t||!/^\d\d-\d\d$/.test(t)||!s.k||!s.k.length||!x[7])continue;
+  const l=s.k[s.k.length-1];
+  if(!l.t||!mdNewer(t,l.t))continue;
+  s.k.push({t,o:x[4],h:x[5],l:x[6],c:x[7],v:x[9]});if(s.k.length>135)s.k.shift()}}
+let UROWS={TW:[],US:[]};
+async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';UROWS={TW:u.data.TW||[],US:u.data.US||[]};
  const add=(m,x,mother,sub)=>{const key=m+x[0],c=x[7];if(S[key]||!c)return;const s={m,code:x[0],name:x[1],i:mother,sub,snap:1,r:hs(x[0]),k:[{t:'',o:c-x[8],h:c-x[8],l:c-x[8],c:c-x[8],v:0},{t:'',o:x[4],h:x[5],l:x[6],c,v:x[9]}]};
   S[key]=s};
  (u.data.TW||[]).forEach(x=>add('TW',x,x[3]=='ETF'?'ETF':x[3]=='興櫃'?'興櫃':MAP[x[3]]||'傳產',x[3]=='興櫃'?'興櫃':x[3]));
@@ -511,5 +524,5 @@ document.addEventListener('click',e=>{const t=e.target;
  if(t.dataset.ck){CHK=t.dataset.ck;render()}else if(t.dataset.etf){CHETF=!CHETF;render()}
  else if(t.dataset.ei){ECO.imp=t.dataset.ei;render()}else if(t.dataset.ec!==undefined){ECO.c=t.dataset.ec;render()}});
 setInterval(()=>{if(!document.hidden&&liveOn&&mkt=='CAL')loadCal()},3e5);
-ind='🔥 全市場熱門';render();loadMarkets();Promise.allSettled([loadHistory(),loadUniverse()]).then(async()=>{LOADED=true;await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
+ind='🔥 全市場熱門';render();loadMarkets();Promise.allSettled([loadHistory(),loadUniverse()]).then(async()=>{try{mergeUniverseIntoCurated()}catch(e){console.warn('合併 universe 失敗',e)}LOADED=true;await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
 </script></body></html>

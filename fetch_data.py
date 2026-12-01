@@ -9,7 +9,7 @@
   universe：只更新全市場名單與當日行情（台股上市/上櫃/興櫃/ETF、美股 S&P500+Nasdaq100+ETF）
 股票清單直接從 stock.html 的 RAW 區塊讀取；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
 import csv, datetime as dt, email.utils, io, json, os, re, sys, time
-import shutil, subprocess, tempfile
+import shutil, subprocess, tempfile, http.cookiejar
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
@@ -54,12 +54,24 @@ def download(tickers, period):  # 一次最多 100 檔，避免一次要太多�
         res.update(_download(tickers[i:i + 100], period))
     return res
 
-def fetch(period, extra=()):
-    syms = list({(m, c): (m, c, n) for m, c, n in symbols() + list(extra)}.values())
-    ysym = {(m, c): (c + ".TW" if m == "TW" else c) for m, c, _ in syms}
+def tw_kinds():
+    """代號 → 市場別（L 上市 / O 上櫃 / R 興櫃 / ETF 也算 L），讀自 universe.json；讀不到就回空 dict"""
+    try:
+        u = json.load(open(f"{OUT}/universe.json", encoding="utf-8"))["data"]
+        return {x[0]: x[2] for x in u.get("TW", [])}
+    except Exception:
+        return {}
+
+def fetch(period, extra=(), only=None, pick=None):
+    """only：只抓某個市場（TW/US）；pick：直接指定要抓的 (市場, 代號, 名稱) 清單"""
+    kinds = tw_kinds()
+    base = pick if pick is not None else symbols() + list(extra)
+    syms = list({(m, c): (m, c, n) for m, c, n in base if not only or m == only}.values())
+    ysym = {(m, c): (c if m != "TW" else c + (".TWO" if kinds.get(c) == "O" else ".TW")) for m, c, _ in syms}
     got = download(list(ysym.values()), period)
-    miss = [(m, c) for (m, c), y in ysym.items() if m == "TW" and y not in got]
-    if miss:  # 上櫃股票代號後綴是 .TWO
+    # 只有 universe 裡查不到分類的台股才重試 .TWO（原本是所有失敗的都重試，請求量會再多一倍，也更容易被限流）
+    miss = [(m, c) for (m, c), y in ysym.items() if m == "TW" and y not in got and c not in kinds]
+    if miss:
         alt = {k: k[1] + ".TWO" for k in miss}
         got.update(download(list(alt.values()), period)); ysym.update(alt)
     out = {m + c: {"m": m, "df": got[ysym[(m, c)]], "y": ysym[(m, c)]}
@@ -123,36 +135,121 @@ def extra_symbols(u=None):
             out += [(m, x[0], x[1]) for x in rows[:n_top] if (m, x[0]) not in have]
     return out
 
-LIVE_KEEP_DAYS = 2  # live.json 逐檔保留天數：這次沒抓的股票（例如另一個市場）沿用上次的報價，超過就剔除
+LIVE_KEEP_DAYS = 2  # live.json 逐檔保留天數：這次沒抓到的股票沿用上次的報價（保留它自己的 ft/t，不會被當成新價格），超過就剔除
+YF_FALLBACK = int(os.environ.get("LIVE_YF_FALLBACK", 40))  # 台股 MIS 整個失敗時，最多用 Yahoo 補抓幾檔（只補精選名單，避免被限流）
+
+# ── 台股即時報價：證交所 MIS（mis.twse.com.tw），一個請求可查幾十檔，上市／上櫃都有，比 Yahoo 逐檔請求穩定得多 ──
+MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+MIS_HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+           "Referer": "https://mis.twse.com.tw/stock/index.jsp", "Accept": "application/json, text/plain, */*"}
+
+def _fnum(x):
+    try:
+        v = float(str(x).replace(",", ""))
+        return v if v > 0 else None
+    except Exception:
+        return None
+
+def mis_quotes(codes, ft, chunk=60):
+    """回傳 {代號: live.json 格式的報價}。沒有成交價（尚未開盤、暫停交易）的股票不會出現在結果裡。"""
+    kinds = tw_kinds()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    op.addheaders = list(MIS_HDR.items())
+    op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=20).read()   # 先拿 session cookie，沒有 cookie 會回空
+    chans = []
+    for c in codes:
+        k = kinds.get(c)
+        if k == "O": chans.append(f"otc_{c}.tw")
+        elif k: chans.append(f"tse_{c}.tw")
+        else: chans += [f"tse_{c}.tw", f"otc_{c}.tw"]   # 查不到分類就兩邊都問，問不到的會自己被忽略
+    out, errs = {}, 0
+    for i in range(0, len(chans), chunk):
+        q = urllib.parse.quote("|".join(chans[i:i + chunk]), safe="|_.")
+        url = f"{MIS_URL}?ex_ch={q}&json=1&delay=0&_={int(time.time() * 1000)}"
+        try:
+            arr = json.loads(op.open(url, timeout=20).read().decode("utf-8")).get("msgArray") or []
+        except Exception as e:
+            errs += 1; print("MIS 這一批失敗：", repr(e)[:120]); continue
+        for m in arr:
+            c, p, d = m.get("c"), _fnum(m.get("z")), str(m.get("d") or "")
+            if not c or p is None or len(d) != 8:
+                continue
+            o = _fnum(m.get("o")) or p
+            h = _fnum(m.get("h")) or max(o, p)
+            l = _fnum(m.get("l")) or min(o, p)
+            pc = _fnum(m.get("y"))
+            out[str(c)] = {"t": d[4:6] + "-" + d[6:8], "o": r(o), "h": r(h), "l": r(l), "p": r(p),
+                           "v": int(_fnum(m.get("v")) or 0),   # MIS 的累計成交量單位已經是「張」
+                           "pc": r(pc) if pc else None, "ft": ft}
+        time.sleep(0.3)
+    print(f"MIS：查 {len(chans)} 個代碼，取得 {len(out)} 檔（失敗批數 {errs}）")
+    if errs and not out:
+        raise RuntimeError("MIS 全部失敗")
+    return out
+
+def _rec(v, ft):
+    d = v["df"]; x = d.iloc[-1]
+    return {"t": d.index[-1].strftime("%m-%d"), "o": r(x.Open), "h": r(x.High), "l": r(x.Low),
+            "p": r(x.Close), "v": vol(v["m"], x.Volume),
+            "pc": r(d.iloc[-2].Close) if len(d) > 1 else None, "ft": ft}
+
+def _bar_date(v):
+    try:
+        ref = dt.datetime.strptime(str(v["ft"])[:10], "%Y-%m-%d").date()
+        d = dt.date(ref.year, int(v["t"][:2]), int(v["t"][3:5]))
+        return d.replace(year=d.year - 1) if d > ref + dt.timedelta(days=1) else d
+    except Exception:
+        return None
 
 def live(mk=None, keep_min=0):
-    """keep_min > 0（session 模式用）：這次抓失敗的股票，若上次報價在 keep_min 分鐘內就沿用（ft 保留原本的抓取時間，不會被當成新價格）"""
+    """台股：證交所 MIS 為主、Yahoo 為備援；美股：Yahoo。（keep_min 保留參數相容，已不使用）"""
     mk = mk or ("TW" if dt.datetime.now(dt.timezone.utc).hour < 8 else "US")  # 台股時段抓台股、美股時段抓美股
     extra = [e for e in extra_symbols() if e[0] == mk]
     print(f"精選名單 + 額外 {len(extra)} 檔（{mk}）")
     now = dt.datetime.now(TZ)
     ft = now.strftime("%Y-%m-%d %H:%M:%S")
-    attempted = {m + c for m, c, _ in symbols() + extra}  # 這次有嘗試抓的股票
+    wanted = list({(m, c): (m, c, n) for m, c, n in symbols() + extra if m == mk}.values())
     data = {}
-    for key, v in fetch("5d", extra).items():
-        d = v["df"]; x = d.iloc[-1]
-        data[key] = {"t": d.index[-1].strftime("%m-%d"), "o": r(x.Open), "h": r(x.High), "l": r(x.Low),
-                     "p": r(x.Close), "v": vol(v["m"], x.Volume),
-                     "pc": r(d.iloc[-2].Close) if len(d) > 1 else None, "ft": ft}
-    # 沒有嘗試抓的股票（另一個市場的額外名單）保留上次的報價，超過保留天數的剔除；
-    # 這次嘗試抓卻失敗的不保留，避免把舊價格當成新的。
+    if mk == "TW":
+        try:
+            data.update({"TW" + c: v for c, v in mis_quotes([c for _, c, _ in wanted], ft).items()})
+        except Exception as e:
+            print("MIS 失敗：", repr(e))
+        raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
+        miss = [e for e in raw if "TW" + e[1] not in data]
+        if len(data) < len(raw) * 0.5 and miss and YF_FALLBACK > 0:   # MIS 幾乎沒資料：用 Yahoo 補一小批精選名單，不要整批硬抓
+            print(f"MIS 資料太少（{len(data)} 檔），改用 Yahoo 補抓精選名單前 {YF_FALLBACK} 檔")
+            try:
+                for key, v in fetch("5d", pick=miss[:YF_FALLBACK]).items():
+                    data[key] = _rec(v, ft)
+            except (Exception, SystemExit) as e:
+                print("Yahoo 備援失敗：", repr(e)[:120])
+    else:
+        try:
+            for key, v in fetch("5d", extra, only=mk).items():
+                data[key] = _rec(v, ft)
+        except (Exception, SystemExit) as e:
+            print("Yahoo 失敗：", repr(e)[:120])
+    fresh = len(data)
+    # 這次沒抓到的股票沿用上次報價（ft/t 保持原樣）。同市場的舊報價若 K 棒日期比這次新抓到的還舊就丟掉，
+    # 避免前端把舊日期的 K 棒接在最新一根後面；另一個市場的名單照舊保留到超過保留天數。
     try:
         old = json.load(open(f"{OUT}/live.json", encoding="utf-8"))["data"]
     except Exception:
         old = {}
     cutoff = (now - dt.timedelta(days=LIVE_KEEP_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
-    keep_cut = (now - dt.timedelta(minutes=keep_min)).strftime("%Y-%m-%d %H:%M:%S") if keep_min else "~"
+    dates = [d for d in (_bar_date(v) for k, v in data.items() if k.startswith(mk)) if d]
+    newest = max(dates) if dates else None
     kept = 0
     for key, v in old.items():
-        oft = str(v.get("ft", ""))
-        if key not in data and oft >= cutoff and (key not in attempted or oft >= keep_cut):
-            data[key] = v; kept += 1
-    print(f"live.json：本次 {len(data) - kept} 檔 + 保留舊資料 {kept} 檔")
+        if key in data or str(v.get("ft", "")) < cutoff:
+            continue
+        if key.startswith(mk) and newest:
+            bd = _bar_date(v)
+            if bd is None or bd < newest:
+                continue
+        data[key] = v; kept += 1
+    print(f"live.json：本次 {fresh} 檔 + 保留舊資料 {kept} 檔")
     write("live.json", data, merge=False)
     today = dt.datetime.now(ZoneInfo(MKT[mk][0])).strftime("%m-%d")   # 該市場當地日期，用來判斷今天有沒有開盤
     mine = [v for k, v in data.items() if k.startswith(mk) and v.get("ft") == ft]
@@ -249,19 +346,30 @@ def tw_universe():
         except Exception as e:
             print("基本資料失敗", mk, e)
     q = {}
-    def add(c, name, o, h, l, cl, ch, v, mk):
+    def add(c, name, o, h, l, cl, ch, v, mk, date=None):
         if c and cl:
-            q[str(c)] = [str(c), name, mk, o or cl, h or cl, l or cl, cl, ch or 0, round((v or 0) / 1000)]
+            q[str(c)] = [str(c), name, mk, o or cl, h or cl, l or cl, cl, ch or 0, round((v or 0) / 1000), date or ""]
+    def mmdd(x):  # 民國／西元日期字串 → "mm-dd"；認不出來就回空字串
+        iso = roc_date(x) if x else None
+        return iso[5:] if iso else ""
+    twse_day = ""
+    try:  # STOCK_DAY_ALL 沒有日期欄位：用「每日市場成交資訊」最新一天當作上市行情的日期（後面還會用舊檔比對，確認資料真的更新了）
+        ds = [roc_date(d.get("Date")) for d in jget("https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK") if d.get("Date")]
+        ds = [x for x in ds if x]
+        twse_day = max(ds)[5:] if ds else ""
+    except Exception as e:
+        print("上市資料日期取得失敗", e)
     try:
         for d in jget("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"):
             add(d.get("Code"), d.get("Name"), num(d.get("OpeningPrice")), num(d.get("HighestPrice")), num(d.get("LowestPrice")),
-                num(d.get("ClosingPrice")), num(d.get("Change")), num(d.get("TradeVolume")), "L")
+                num(d.get("ClosingPrice")), num(d.get("Change")), num(d.get("TradeVolume")), "L",
+                mmdd(pick(d, "Date", "date", "日期")) or twse_day)
     except Exception as e:
         print("上市行情失敗", e)
     try:
         for d in jget("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"):
             add(d.get("SecuritiesCompanyCode"), d.get("CompanyName"), num(d.get("Open")), num(d.get("High")), num(d.get("Low")),
-                num(d.get("Close")), num(d.get("Change")), num(d.get("TradingShares")), "O")
+                num(d.get("Close")), num(d.get("Change")), num(d.get("TradingShares")), "O", mmdd(pick(d, "Date", "date", "日期")))
     except Exception as e:
         print("上櫃行情失敗", e)
     try:  # 興櫃：欄位名稱未經驗證，失敗會略過
@@ -299,9 +407,23 @@ def us_universe():
                 continue
             x, p = d.iloc[-1], d.iloc[-2]
             n, sec, sub = names[t]
-            rows.append([t, n, sec, sub, r(x.Open), r(x.High), r(x.Low), r(x.Close), r(x.Close - p.Close), int(x.Volume)])
+            rows.append([t, n, sec, sub, r(x.Open), r(x.High), r(x.Low), r(x.Close), r(x.Close - p.Close), int(x.Volume), d.index[-1].strftime("%m-%d")])
     print(f"美股：{len(rows)}/{len(tk)} 檔")
     return rows
+
+def _guard_dates(new_rows, old_rows):
+    """官方資料有時 15:30 還沒更新（內容還是前一天）。如果新舊兩份 90% 以上的股票 開高低收量 完全一樣，
+    就視為『資料沒更新』，沿用舊檔的資料日期，避免把前一天的價格標成今天。"""
+    oldm = {x[0]: x for x in old_rows if len(x) > 10 and x[10]}
+    pairs = [(x, oldm[x[0]]) for x in new_rows if x[0] in oldm]
+    if len(pairs) < 50:
+        return 0
+    same = sum(1 for x, o in pairs if x[4:8] == o[4:8] and x[9] == o[9])
+    if same / len(pairs) > 0.9:
+        for x, o in pairs:
+            x[10] = o[10]
+        print(f"台股行情內容與上次相同（{same}/{len(pairs)}），資料日期維持 {pairs[0][1][10]}")
+    return same
 
 def universe():
     data = {}
@@ -315,6 +437,8 @@ def universe():
         for k in data:
             if not data[k]:
                 data[k] = old.get(k, [])
+            else:
+                _guard_dates(data[k], old.get(k, []))
     except Exception:
         pass
     if not any(data.values()):
@@ -729,7 +853,7 @@ def session(mk):
             print("目前休市"); return _out(False)
         t0, ok = time.time(), False
         try:
-            stat = live(mk, keep_min=15)
+            stat = live(mk)
             if stat["n"]:
                 publish(); ok = True; fails = 0
                 print(f"發佈完成：{stat['n']} 檔，其中今天有新 K 棒 {stat['today']} 檔，耗時 {time.time() - t0:.0f} 秒", flush=True)
@@ -739,7 +863,9 @@ def session(mk):
                     if holiday >= 3:
                         print("連續 3 輪都沒有今天的資料，判斷為休市日，結束"); return _out(False)
             else:
-                print("這一輪沒有抓到任何資料", flush=True)
+                n_ = dt.datetime.now(ZoneInfo(MKT[mk][0])); pre = n_.hour * 60 + n_.minute < MKT[mk][3] + 1
+                ok = pre   # 開盤前還沒有成交價：不算失敗，維持原本的抓取間隔
+                print("開盤前還沒有成交資料" if pre else "這一輪沒有抓到任何資料", flush=True)
         except Exception as e:
             print("這一輪失敗：", repr(e), flush=True)
         if not ok:
