@@ -209,10 +209,11 @@ def live(mk=None, keep_min=0):
     now = dt.datetime.now(TZ)
     ft = now.strftime("%Y-%m-%d %H:%M:%S")
     wanted = list({(m, c): (m, c, n) for m, c, n in symbols() + extra if m == mk}.values())
-    data = {}
+    data, src = {}, "yf"
     if mk == "TW":
         try:
             data.update({"TW" + c: v for c, v in mis_quotes([c for _, c, _ in wanted], ft).items()})
+            if data: src = "mis"
         except Exception as e:
             print("MIS 失敗：", repr(e))
         raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
@@ -253,7 +254,7 @@ def live(mk=None, keep_min=0):
     write("live.json", data, merge=False)
     today = dt.datetime.now(ZoneInfo(MKT[mk][0])).strftime("%m-%d")   # 該市場當地日期，用來判斷今天有沒有開盤
     mine = [v for k, v in data.items() if k.startswith(mk) and v.get("ft") == ft]
-    return {"n": len(mine), "today": sum(1 for v in mine if v.get("t") == today)}
+    return {"n": len(mine), "today": sum(1 for v in mine if v.get("t") == today), "src": src}
 
 def details(res):
     def one(kv):
@@ -858,10 +859,13 @@ def session(mk):
                 publish(); ok = True; fails = 0
                 print(f"發佈完成：{stat['n']} 檔，其中今天有新 K 棒 {stat['today']} 檔，耗時 {time.time() - t0:.0f} 秒", flush=True)
                 now = dt.datetime.now(ZoneInfo(MKT[mk][0]))
-                if now.hour * 60 + now.minute - MKT[mk][3] >= 10 and stat["n"] >= 20:   # 開盤 10 分鐘後，幾乎沒有股票有今天的資料 → 疑似國定假日
+                # 休市日判斷：開盤 20 分鐘後，連續 4 輪幾乎沒有股票有今天的資料 → 疑似國定假日。
+                # 只在資料來源可靠時才判斷：台股的 Yahoo 資料盤初會延遲十幾分鐘（今天的 K 棒還沒出現），
+                # 用它判斷會把正常交易日誤判成休市而提早結束；證交所即時報價（mis）和美股 Yahoo 沒有這個問題。
+                if now.hour * 60 + now.minute - MKT[mk][3] >= 20 and stat["n"] >= 20 and (stat.get("src") == "mis" or mk == "US"):
                     holiday = holiday + 1 if stat["today"] / stat["n"] < 0.05 else 0
-                    if holiday >= 3:
-                        print("連續 3 輪都沒有今天的資料，判斷為休市日，結束"); return _out(False)
+                    if holiday >= 4:
+                        print("連續 4 輪都沒有今天的資料，判斷為休市日，結束"); return _out(False)
             else:
                 n_ = dt.datetime.now(ZoneInfo(MKT[mk][0])); pre = n_.hour * 60 + n_.minute < MKT[mk][3] + 1
                 ok = pre   # 開盤前還沒有成交價：不算失敗，維持原本的抓取間隔
