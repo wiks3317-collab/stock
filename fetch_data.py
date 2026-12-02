@@ -136,7 +136,9 @@ def extra_symbols(u=None):
     return out
 
 LIVE_KEEP_DAYS = 2  # live.json 逐檔保留天數：這次沒抓到的股票沿用上次的報價（保留它自己的 ft/t，不會被當成新價格），超過就剔除
-YF_FALLBACK = int(os.environ.get("LIVE_YF_FALLBACK", 40))  # 台股 MIS 整個失敗時，最多用 Yahoo 補抓幾檔（只補精選名單，避免被限流）
+YF_BATCH = int(os.environ.get("LIVE_YF_BATCH", 60))  # 台股改走 Yahoo 時，每輪最多抓幾檔（上限；被限流會自動縮小）
+_YF = {"cur": None, "batch": None}   # 輪替游標與目前批次大小（session 是長時間常駐程序，狀態可以留在記憶體）
+_MIS = {"bad": 0, "tick": 0}         # MIS 連續失敗次數：連續失敗就降低重試頻率，避免每分鐘都吃一次錯誤
 
 # ── 台股即時報價：證交所 MIS（mis.twse.com.tw），一個請求可查幾十檔，上市／上櫃都有，比 Yahoo 逐檔請求穩定得多 ──
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
@@ -155,7 +157,10 @@ def mis_quotes(codes, ft, chunk=60):
     kinds = tw_kinds()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     op.addheaders = list(MIS_HDR.items())
-    op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=20).read()   # 先拿 session cookie，沒有 cookie 會回空
+    try:
+        op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=20).read()   # 先拿 session cookie，沒有 cookie 可能回空
+    except Exception as e:
+        print("MIS 取 cookie 失敗（仍嘗試直接查詢）：", repr(e)[:100])
     chans = []
     for c in codes:
         k = kinds.get(c)
@@ -169,7 +174,10 @@ def mis_quotes(codes, ft, chunk=60):
         try:
             arr = json.loads(op.open(url, timeout=20).read().decode("utf-8")).get("msgArray") or []
         except Exception as e:
-            errs += 1; print("MIS 這一批失敗：", repr(e)[:120]); continue
+            errs += 1; print("MIS 這一批失敗：", repr(e)[:120])
+            if errs >= 2 and not out:   # 前兩批都失敗：多半是被擋或服務異常，不要把剩下的批次都打一遍
+                break
+            continue
         for m in arr:
             c, p, d = m.get("c"), _fnum(m.get("z")), str(m.get("d") or "")
             if not c or p is None or len(d) != 8:
@@ -201,6 +209,31 @@ def _bar_date(v):
     except Exception:
         return None
 
+def yf_rotate(cands, ft):
+    """用 Yahoo 抓 cands 裡的『下一批』：每輪游標往後移，輪流把整份名單湊齊（名單順序固定：精選名單在前、額外名單在後）。
+    批次大小依成功率自動調整：成功率太低（多半是被限流）就減半，成功率高就慢慢加回去。"""
+    if not cands:
+        return {}
+    st, n = _YF, len(cands)
+    if st["batch"] is None:
+        st["batch"] = YF_BATCH
+    b = max(1, min(st["batch"], n))
+    if st["cur"] is None:   # 依時鐘決定起點：程式重啟後不會永遠從頭開始
+        st["cur"] = (int(time.time() // 60) * b) % n
+    pick = [cands[(st["cur"] % n + i) % n] for i in range(b)]
+    st["cur"] = (st["cur"] % n + b) % n
+    got = {}
+    try:
+        for key, v in fetch("5d", pick=pick).items():
+            got[key] = _rec(v, ft)
+    except (Exception, SystemExit) as e:
+        print("Yahoo 這一批失敗：", repr(e)[:120])
+    ratio = len(got) / len(pick)
+    if ratio < 0.5: st["batch"] = max(10, st["batch"] // 2)
+    elif ratio > 0.9: st["batch"] = min(YF_BATCH, st["batch"] + 10)
+    print(f"Yahoo 輪替：本輪 {len(pick)} 檔（{pick[0][1]}…{pick[-1][1]}）取得 {len(got)} 檔，下輪批次 {st['batch']}，名單進度 {st['cur']}/{n}")
+    return got
+
 def live(mk=None, keep_min=0):
     """台股：證交所 MIS 為主、Yahoo 為備援；美股：Yahoo。（keep_min 保留參數相容，已不使用）"""
     mk = mk or ("TW" if dt.datetime.now(dt.timezone.utc).hour < 8 else "US")  # 台股時段抓台股、美股時段抓美股
@@ -211,20 +244,21 @@ def live(mk=None, keep_min=0):
     wanted = list({(m, c): (m, c, n) for m, c, n in symbols() + extra if m == mk}.values())
     data, src = {}, "yf"
     if mk == "TW":
-        try:
-            data.update({"TW" + c: v for c, v in mis_quotes([c for _, c, _ in wanted], ft).items()})
-            if data: src = "mis"
-        except Exception as e:
-            print("MIS 失敗：", repr(e))
-        raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
-        miss = [e for e in raw if "TW" + e[1] not in data]
-        if len(data) < len(raw) * 0.5 and miss and YF_FALLBACK > 0:   # MIS 幾乎沒資料：用 Yahoo 補一小批精選名單，不要整批硬抓
-            print(f"MIS 資料太少（{len(data)} 檔），改用 Yahoo 補抓精選名單前 {YF_FALLBACK} 檔")
+        _MIS["tick"] += 1
+        if _MIS["bad"] >= 3 and _MIS["tick"] % 10:   # MIS 連續失敗：每 10 輪才再試一次，其他輪次直接走 Yahoo 輪替
+            print("MIS 近期連續失敗，這一輪略過")
+        else:
             try:
-                for key, v in fetch("5d", pick=miss[:YF_FALLBACK]).items():
-                    data[key] = _rec(v, ft)
-            except (Exception, SystemExit) as e:
-                print("Yahoo 備援失敗：", repr(e)[:120])
+                data.update({"TW" + c: v for c, v in mis_quotes([c for _, c, _ in wanted], ft).items()})
+                _MIS["bad"] = 0
+                if data: src = "mis"
+            except Exception as e:
+                _MIS["bad"] += 1
+                print("MIS 失敗：", repr(e))
+        raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
+        got_raw = sum(1 for _, c, _ in raw if "TW" + c in data)
+        if got_raw < len(raw) * 0.5:   # MIS 沒資料（或太少）：改用 Yahoo，每輪抓不同的一批，輪流湊齊全部名單
+            data.update(yf_rotate([e for e in wanted if "TW" + e[1] not in data], ft))
     else:
         try:
             for key, v in fetch("5d", extra, only=mk).items():
