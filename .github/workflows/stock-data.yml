@@ -8,6 +8,8 @@ on:
     - cron: "25 13,14 * * 1-5"     # 美股開盤前（夏令 13:25 UTC、冬令 14:25 UTC；休市的那個會直接結束，不花時間）
     - cron: "15,45 1-5 * * 1-5"    # 台股盤中保險
     - cron: "15,45 14-20 * * 1-5"  # 美股盤中保險
+    # ── 開盤前先更新台股名單（上市／上櫃／興櫃／ETF，已濾掉權證等），並把 watchlist.json 同步到 data 分支 ──
+    - cron: "30 0 * * 1-5"         # 台北 08:30（早於 08:55 的盤中 session，session 啟動時就會讀到最新名單）
     # ── 收盤後的每日更新（不變）──
     - cron: "30 7 * * 1-5"         # 台股收盤後較早更新全市場名單與當日行情（台北 15:30）
     - cron: "30 10 * * 1-5"        # 台股收盤後 → K 線 + 股利 + 新聞
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "session（盤中常駐）/ live（單次即時）/ history / daily / universe"
+        description: "session（盤中常駐）/ live（單次即時）/ history / daily / universe / symbols（只更新台股名單）"
         default: "daily"
       market:
         description: "mode=session 時使用：TW 或 US"
@@ -36,6 +38,7 @@ jobs:
         run: |
           S="${{ github.event.schedule }}"; MK="${{ inputs.market }}"; SKIP=0
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then M="${{ inputs.mode }}"
+          elif [ "$S" = "30 0 * * 1-5" ]; then M=symbols
           elif [ "$S" = "30 7 * * 1-5" ]; then M=universe
           elif [ "$S" = "30 10 * * 1-5" ] || [ "$S" = "30 22 * * 1-5" ]; then M=daily
           else M=session; fi
