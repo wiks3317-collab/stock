@@ -7,7 +7,8 @@
   history ：只更新 K 線
   daily   ：K 線 + 股利/公司資訊 + 新聞 + 全市場名單（收盤後每日）
   universe：只更新全市場名單與當日行情（台股上市/上櫃/興櫃/ETF、美股 S&P500+Nasdaq100+ETF）
-股票清單直接從 stock.html 的 RAW 區塊讀取；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
+  symbols ：開盤前只更新「台股名單」（美股名單沿用上次），並把 watchlist.json 同步到 data 分支
+精選名單讀 watchlist.json（沒有的話才讀 stock.html 內建的 RAW 區塊）；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
 import csv, datetime as dt, email.utils, io, json, os, re, sys, time
 import shutil, subprocess, tempfile, http.cookiejar
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
@@ -19,21 +20,65 @@ import yfinance as yf
 HTML, OUT = "stock.html", os.environ.get("OUT_DIR", "data")
 TZ = dt.timezone(dt.timedelta(hours=8))
 
-def symbols():
+WATCHLIST = os.path.join(os.path.dirname(HTML), "watchlist.json")
+
+def _wl_items():
+    """精選名單 → [(市場, 代號, 名稱)]。優先讀 watchlist.json；沒有或讀不了，才解析 stock.html 內建的 RAW。"""
+    out = []
+    try:
+        wl = json.load(open(WATCHLIST, encoding="utf-8"))
+        for mkt in ("TW", "US"):
+            for subs in (wl.get(mkt) or {}).values():
+                for items in subs.values():
+                    for item in (items.split(",") if isinstance(items, str) else items):
+                        parts = str(item).strip().split(" ", 1)
+                        if parts[0]:
+                            out.append((mkt, parts[0], parts[1].strip() if len(parts) > 1 else parts[0]))
+        if out:
+            return out
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print("watchlist.json 讀取失敗，改用 stock.html 內建名單：", repr(e)[:100])
     src = open(HTML, encoding="utf-8").read()
     a = src.index("const RAW="); mid = src.index("US:{", a); end = src.index("const $=", a)
-    out = []
     for mkt, seg in (("TW", src[a:mid]), ("US", src[mid:end])):
         for val in re.findall(r'":"([^"]+)"', seg):
             for item in val.split(","):
                 parts = item.strip().split(" ", 1)
                 if parts[0]:
                     out.append((mkt, parts[0], parts[1] if len(parts) > 1 else parts[0]))
+    return out
+
+def _missing():
+    """universe.json 記錄的『精選名單裡、今天的公開名單查不到』的台股代號（疑似下市／代號錯誤）"""
+    try:
+        d = json.load(open(f"{OUT}/universe.json", encoding="utf-8"))["data"]
+        return {("TW", c) for c in d.get("MISSING", [])}
+    except Exception:
+        return set()
+
+def symbols(raw=False):
+    """精選名單（去重）。預設會排除 universe.json 標記為查不到的代號，避免每輪白白去抓；raw=True 不排除。"""
     seen, res = set(), []
-    for m, c, n in out:
+    for m, c, n in _wl_items():
         if (m, c) not in seen:
             seen.add((m, c)); res.append((m, c, n))
+    if not raw:
+        miss = _missing()
+        res = [e for e in res if (e[0], e[1]) not in miss]
     return res
+
+def sync_watchlist():
+    """把 repo 裡的 watchlist.json 複製到輸出資料夾（之後會一起發佈到 data 分支，網站從那裡讀）"""
+    try:
+        if os.path.exists(WATCHLIST):
+            json.load(open(WATCHLIST, encoding="utf-8"))   # 先確認 JSON 格式正確，壞掉的不要發佈
+            os.makedirs(OUT, exist_ok=True)
+            shutil.copyfile(WATCHLIST, f"{OUT}/watchlist.json")
+            print("已同步 watchlist.json")
+    except Exception as e:
+        print("watchlist.json 格式錯誤，未同步：", repr(e)[:120])
 
 def _download(tickers, period):
     df = yf.download(tickers, period=period, interval="1d", group_by="ticker",
@@ -137,7 +182,7 @@ def extra_symbols(u=None):
 
 LIVE_KEEP_DAYS = 2  # live.json 逐檔保留天數：這次沒抓到的股票沿用上次的報價（保留它自己的 ft/t，不會被當成新價格），超過就剔除
 YF_BATCH = int(os.environ.get("LIVE_YF_BATCH", 60))  # 台股改走 Yahoo 時，每輪最多抓幾檔（上限；被限流會自動縮小）
-_YF = {"cur": None, "batch": None}   # 輪替游標與目前批次大小（session 是長時間常駐程序，狀態可以留在記憶體）
+_YF = {"cur_h": None, "cur_c": None, "batch": None}   # 輪替游標與目前批次大小（session 是長時間常駐程序，狀態可以留在記憶體）
 _MIS = {"bad": 0, "tick": 0}         # MIS 連續失敗次數：連續失敗就降低重試頻率，避免每分鐘都吃一次錯誤
 
 # ── 台股即時報價：證交所 MIS（mis.twse.com.tw），一個請求可查幾十檔，上市／上櫃都有，比 Yahoo 逐檔請求穩定得多 ──
@@ -209,19 +254,30 @@ def _bar_date(v):
     except Exception:
         return None
 
-def yf_rotate(cands, ft):
-    """用 Yahoo 抓 cands 裡的『下一批』：每輪游標往後移，輪流把整份名單湊齊（名單順序固定：精選名單在前、額外名單在後）。
+def _take(lst, key, k):
+    n = len(lst)
+    if not n or k <= 0:
+        return []
+    k = min(k, n)
+    cur = _YF[key]
+    if cur is None:   # 依時鐘決定起點：程式重啟後不會永遠從頭開始
+        cur = (int(time.time() // 60) * k) % n
+    cur %= n
+    _YF[key] = (cur + k) % n
+    return [lst[(cur + i) % n] for i in range(k)]
+
+def yf_rotate(hot, cold, ft):
+    """用 Yahoo 抓『下一批』：hot（精選名單）與 cold（其他名單）各有一個游標，每輪往後移，輪流湊齊整份名單。
+    精選名單最多佔每輪一半（其他名單不夠時把名額讓給精選），所以精選名單的更新頻率比其他名單高。
     批次大小依成功率自動調整：成功率太低（多半是被限流）就減半，成功率高就慢慢加回去。"""
-    if not cands:
+    if not hot and not cold:
         return {}
-    st, n = _YF, len(cands)
+    st = _YF
     if st["batch"] is None:
         st["batch"] = YF_BATCH
-    b = max(1, min(st["batch"], n))
-    if st["cur"] is None:   # 依時鐘決定起點：程式重啟後不會永遠從頭開始
-        st["cur"] = (int(time.time() // 60) * b) % n
-    pick = [cands[(st["cur"] % n + i) % n] for i in range(b)]
-    st["cur"] = (st["cur"] % n + b) % n
+    b = max(1, min(st["batch"], len(hot) + len(cold)))
+    kh = min(len(hot), max(b // 2, b - len(cold)))
+    pick = _take(hot, "cur_h", kh) + _take(cold, "cur_c", b - kh)
     got = {}
     try:
         for key, v in fetch("5d", pick=pick).items():
@@ -231,7 +287,8 @@ def yf_rotate(cands, ft):
     ratio = len(got) / len(pick)
     if ratio < 0.5: st["batch"] = max(10, st["batch"] // 2)
     elif ratio > 0.9: st["batch"] = min(YF_BATCH, st["batch"] + 10)
-    print(f"Yahoo 輪替：本輪 {len(pick)} 檔（{pick[0][1]}…{pick[-1][1]}）取得 {len(got)} 檔，下輪批次 {st['batch']}，名單進度 {st['cur']}/{n}")
+    print(f"Yahoo 輪替：本輪 {len(pick)} 檔（精選 {kh}／其他 {len(pick) - kh}）取得 {len(got)} 檔，下輪批次 {st['batch']}，"
+          f"進度 精選 {st['cur_h'] or 0}/{len(hot)}、其他 {st['cur_c'] or 0}/{len(cold)}")
     return got
 
 def live(mk=None, keep_min=0):
@@ -258,7 +315,9 @@ def live(mk=None, keep_min=0):
         raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
         got_raw = sum(1 for _, c, _ in raw if "TW" + c in data)
         if got_raw < len(raw) * 0.5:   # MIS 沒資料（或太少）：改用 Yahoo，每輪抓不同的一批，輪流湊齊全部名單
-            data.update(yf_rotate([e for e in wanted if "TW" + e[1] not in data], ft))
+            rawset = {c for _, c, _ in raw}
+            rest = [e for e in wanted if "TW" + e[1] not in data]
+            data.update(yf_rotate([e for e in rest if e[1] in rawset], [e for e in rest if e[1] not in rawset], ft))
     else:
         try:
             for key, v in fetch("5d", extra, only=mk).items():
@@ -381,8 +440,9 @@ def tw_universe():
         except Exception as e:
             print("基本資料失敗", mk, e)
     q = {}
+    keep = re.compile(r"\d{4}|00\d{2,4}[A-Z]?")   # 一般股票（含 DR）與 ETF；權證（5~6 碼）、受益憑證、ETN、特別股等都不要
     def add(c, name, o, h, l, cl, ch, v, mk, date=None):
-        if c and cl:
+        if c and cl and keep.fullmatch(str(c)):
             q[str(c)] = [str(c), name, mk, o or cl, h or cl, l or cl, cl, ch or 0, round((v or 0) / 1000), date or ""]
     def mmdd(x):  # 民國／西元日期字串 → "mm-dd"；認不出來就回空字串
         iso = roc_date(x) if x else None
@@ -415,7 +475,7 @@ def tw_universe():
     except Exception as e:
         print("興櫃行情失敗", e)
     print(f"台股行情：{len(q)} 檔")
-    return [[c, x[1], x[2], "興櫃" if x[2] == "R" and c not in info else info.get(c, "ETF" if c.startswith("00") else "其他")] + x[3:]
+    return [[c, x[1], x[2], "ETF" if c.startswith("00") else info.get(c, "興櫃" if x[2] == "R" else "其他")] + x[3:]
             for c, x in q.items()]
 
 def us_universe():
@@ -460,9 +520,22 @@ def _guard_dates(new_rows, old_rows):
         print(f"台股行情內容與上次相同（{same}/{len(pairs)}），資料日期維持 {pairs[0][1][10]}")
     return same
 
-def universe():
+def _watch_missing(tw_rows):
+    """精選名單的台股代號，如果不在今天的完整名單裡 → 疑似下市或代號錯誤。名單太少（可能抓失敗）時不判斷。"""
+    if len(tw_rows) < 1000:
+        return []
+    have = {x[0] for x in tw_rows}
+    miss = sorted(c for m, c, _ in symbols(raw=True) if m == "TW" and c not in have)
+    if miss:
+        print("精選名單中查不到的台股（疑似下市／代號錯誤，網站不顯示、也不再抓價）：", miss)
+    return miss
+
+def universe(only=None):
+    """only="TW" 時只重抓台股名單，美股沿用上次的結果"""
     data = {}
     for k, fn in (("TW", tw_universe), ("US", us_universe)):
+        if only and k != only:
+            data[k] = []; continue
         try:
             data[k] = fn()
         except Exception as e:
@@ -478,6 +551,7 @@ def universe():
         pass
     if not any(data.values()):
         sys.exit("全市場名單全部失敗，不更新檔案")
+    data["MISSING"] = _watch_missing(data.get("TW", []))
     write("universe.json", data, merge=False)
 
 def daily():
@@ -918,4 +992,7 @@ if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "session":
         sys.exit(session(sys.argv[2] if len(sys.argv) > 2 else "TW"))
-    {"history": lambda: save_history(fetch("8mo")), "markets": markets, "chips": chips, "calendar": calendar, "live": live, "daily": daily, "universe": universe}[mode]()
+    if mode in ("history", "daily", "universe", "symbols"):
+        sync_watchlist()
+    {"history": lambda: save_history(fetch("8mo")), "markets": markets, "chips": chips, "calendar": calendar, "live": live, "daily": daily,
+     "universe": universe, "symbols": lambda: universe("TW")}[mode]()

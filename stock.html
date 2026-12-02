@@ -171,7 +171,7 @@ canvas{display:block;width:100%;height:340px}
 <div id="ov"><div id="md"></div></div>
 <script>
 const RAW={TW:{
-"電子":{"伺服器":"2317 鴻海,2382 廣達,3231 緯創,6669 緯穎,2356 英業達,3706 神達,2376 技嘉,2353 宏碁","散熱":"3017 奇鋐,3324 雙鴻,6230 尼得科超眾,3653 健策,2421 建準","記憶體":"2408 南亞科,2344 華邦電,2337 旺宏,8299 群聯,3260 威剛","載板":"3037 欣興,8046 南電,3189 景碩,2368 金像電","被動元件":"2327 國巨,2492 華新科,3026 禾伸堂","封測":"3711 日月光投控,6239 力成,2449 京元電子,6257 矽格","晶圓製造":"2330 台積電,2303 聯電,5347 世界,6770 力積電,3105 穩懋","IP 專利":"3443 創意,3661 世芯-KY,6531 愛普*,3035 智原,6643 M31","IC 設計":"2454 聯發科,3034 聯詠,2379 瑞昱,4966 譜瑞-KY,6415 矽力*-KY","網通":"2345 智邦,2412 中華電,4906 正文,6285 啟碁,3704 合勤控","組裝代工":"4938 和碩,2324 仁寶,2301 光寶科","面板光電":"2409 友達,3481 群創,3008 大立光,2393 億光"},
+"電子":{"伺服器":"2317 鴻海,2382 廣達,3231 緯創,6669 緯穎,2356 英業達,3706 神達,2376 技嘉,2353 宏碁","散熱":"3017 奇鋐,3324 雙鴻,6230 尼得科超眾,3653 健策,2421 建準","記憶體":"2408 南亞科,2344 華邦電,2337 旺宏,8299 群聯,3260 威剛","載板":"3037 欣興,8046 南電,3189 景碩,2368 金像電","被動元件":"2327 國巨,2492 華新科,2456 奇力新,3026 禾伸堂","封測":"3711 日月光投控,6239 力成,2449 京元電子,6257 矽格","晶圓製造":"2330 台積電,2303 聯電,5347 世界,6770 力積電,3105 穩懋","IP 專利":"3443 創意,3661 世芯-KY,6531 愛普*,3035 智原,6643 M31","IC 設計":"2454 聯發科,3034 聯詠,2379 瑞昱,4966 譜瑞-KY,6415 矽力*-KY","網通":"2345 智邦,2412 中華電,4906 正文,6285 啟碁,3704 合勤控","組裝代工":"4938 和碩,2324 仁寶,2301 光寶科","面板光電":"2409 友達,3481 群創,3008 大立光,2393 億光"},
 "生技醫療":{"新藥":"4743 合一,6446 藥華藥,4162 智擎,6547 高端疫苗","醫材":"1795 美時,4126 太醫,4736 泰博,4104 佳醫"},
 "傳產":{"鋼鐵":"2002 中鋼,2014 中鴻,2027 大成鋼,2006 東和鋼鐵","塑化":"1301 台塑,1303 南亞,1326 台化,6505 台塑化","食品":"1216 統一,1227 佳格,1210 大成"},
 "運輸":{"航運":"2603 長榮,2609 陽明,2615 萬海","航空":"2610 華航,2618 長榮航,2646 星宇航空"},
@@ -295,7 +295,7 @@ const DATA_URL_OVERRIDE='';
 const DATA_URL=DATA_URL_OVERRIDE||(()=>{const h=location.hostname,p=location.pathname.split('/')[1];
  if(h.endsWith('.github.io')){const o=h.split('.')[0];return 'https://raw.githubusercontent.com/'+o+'/'+(p&&!p.includes('.')?p:o+'.github.io')+'/data/'}
  return 'data/'})();
-let real=false,tk=0,DET={},NEWS={},DET_AT='',NEWS_AT='';
+const HIST=new Set();let real=false,tk=0,DET={},NEWS={},DET_AT='',NEWS_AT='';
 const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cap=(v,us)=>v?(v>=1e12?(v/1e12).toFixed(2)+' 兆':(v/1e8).toFixed(0)+' 億')+(us?' 美元':' 元'):'—';
 const nz=(v,d=2)=>v==null?'—':Number(v).toFixed(d);
@@ -313,7 +313,7 @@ async function loadExtras(){let ok=0;
  $('note').innerHTML+=ok?'公司資訊、除息資料來自 Yahoo Finance；新聞由 Google 新聞 + Yahoo Finance RSS 交叉整理。':'除權息、公司資訊、新聞暫無法取得。'}
 async function getJSON(f,res=6e4){const r=await fetch(DATA_URL+f+'?t='+Math.floor(Date.now()/res));if(!r.ok)throw new Error(f+' '+r.status);return r.json()}
 async function loadHistory(){try{const h=await getJSON('history.json');let n=0;
- for(const key in h.data){const s=S[key],a=h.data[key];if(!s||!a.length)continue;s.k=a.map(x=>({t:x[0],o:x[1],h:x[2],l:x[3],c:x[4],v:x[5]}));n++}
+ for(const key in h.data){const s=S[key],a=h.data[key];if(!s||!a.length)continue;HIST.add(key);s.k=a.map(x=>({t:x[0],o:x[1],h:x[2],l:x[3],c:x[4],v:x[5]}));n++}
  real=n>0;recalc();render();
  $('note').innerHTML='資料來源：Yahoo Finance，由 GitHub Actions 定時抓取（可能有延遲）。K 線更新：'+h.updated+'。';loadExtras()}
  catch(e){console.warn('無法載入 history.json，維持示範資料',e)}}
@@ -363,14 +363,33 @@ function mergeUniverseIntoCurated(){
   const l=s.k[s.k.length-1];
   if(!l.t||!mdNewer(t,l.t))continue;
   s.k.push({t,o:x[4],h:x[5],l:x[6],c:x[7],v:x[9]});if(s.k.length>135)s.k.shift()}}
-let UROWS={TW:[],US:[]};
-async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';UROWS={TW:u.data.TW||[],US:u.data.US||[]};
+// 精選名單：優先讀 data 分支的 watchlist.json（可自行編輯，格式見檔案）；讀不到就沿用本檔內建的 RAW。
+async function loadWatchlist(){try{const w=await getJSON('watchlist.json',3e5);
+ const next={TW:{},US:{}};let n=0;
+ for(const m of ['TW','US'])for(const i in (w[m]||{})){next[m][i]={};for(const sub in w[m][i]){const v=w[m][i][sub],a=(Array.isArray(v)?v:String(v).split(',')).map(x=>String(x).trim()).filter(Boolean);
+  next[m][i][sub]=a.map(x=>{const j=x.indexOf(' ');return j<0?[x,x]:[x.slice(0,j),x.slice(j+1).trim()]});n+=a.length}}
+ if(!n)return;
+ for(const key of Object.keys(S))if(!S[key].snap)delete S[key];   // 換掉由內建 RAW 建立的示範股票
+ for(const m of ['TW','US']){TREE[m]={};for(const i in next[m]){TREE[m][i]={};for(const sub in next[m][i])TREE[m][i][sub]=next[m][i][sub].map(([c,nm])=>mk(m,c,nm,i,sub))}}
+ recalc()
+ }catch(e){console.warn('watchlist.json 載入失敗，使用內建精選名單',e)}}
+// history.json 沒有的精選股票（已下市、代號錯誤、或剛加入還沒抓過 K 線）只剩示範用的隨機 K 線，不能當真實資料顯示：
+// 先移除，再讓 universe 的快照資料接手（名單查得到的會以快照顯示，查不到的就不顯示）。
+function pruneCurated(){if(!real)return;
+ const miss=new Set(UMISSING.map(c=>'TW'+c));
+ for(const key of Object.keys(S)){const s=S[key];if(s.snap)continue;if(!HIST.has(key)||miss.has(key))delete S[key]}
+ buildSnaps()}
+let UROWS={TW:[],US:[]},UMISSING=[];
+// 把 universe 裡「還不在畫面上」的股票建成快照股票（精選名單裡已有的不重複建立）
+function buildSnaps(){
  const add=(m,x,mother,sub)=>{const key=m+x[0],c=x[7];if(S[key]||!c)return;const s={m,code:x[0],name:x[1],i:mother,sub,snap:1,r:hs(x[0]),k:[{t:'',o:c-x[8],h:c-x[8],l:c-x[8],c:c-x[8],v:0},{t:'',o:x[4],h:x[5],l:x[6],c,v:x[9]}]};
   S[key]=s};
- (u.data.TW||[]).forEach(x=>add('TW',x,x[3]=='ETF'?'ETF':x[3]=='興櫃'?'興櫃':MAP[x[3]]||'傳產',x[3]=='興櫃'?'興櫃':x[3]));
- (u.data.US||[]).forEach(x=>add('US',x,USMAP[x[2]]||x[2],x[3]));
+ UROWS.TW.forEach(x=>add('TW',x,x[3]=='ETF'?'ETF':(x[2]=='R'||x[3]=='興櫃')?'興櫃':MAP[x[3]]||'傳產',x[3]=='興櫃'?'興櫃':x[3]));
+ UROWS.US.forEach(x=>add('US',x,USMAP[x[2]]||x[2],x[3]));
  for(const m of ['TW','US']){const a=all().filter(s=>s.snap&&s.m==m).sort((p,q)=>p.k[1].c*p.k[1].v-q.k[1].c*q.k[1].v);a.forEach((s,i)=>s.tp=i/(a.length||1))}
- rebuildDynamicTree();recalc();render()
+ rebuildDynamicTree();recalc();render()}
+async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';UROWS={TW:u.data.TW||[],US:u.data.US||[]};UMISSING=u.data.MISSING||[];
+ buildSnaps()
  }catch(e){console.warn('universe.json 載入失敗，只顯示精選名單',e)}}
 // 即時報價轉接服務（Cloud Run）已停用，改由 GitHub Actions 盤中約每分鐘更新 data 分支的 live.json。
 // 若日後要重新啟用，把服務網址貼在下一行（結尾不要加 /）；留空則只用 GitHub 排程資料。
@@ -524,5 +543,5 @@ document.addEventListener('click',e=>{const t=e.target;
  if(t.dataset.ck){CHK=t.dataset.ck;render()}else if(t.dataset.etf){CHETF=!CHETF;render()}
  else if(t.dataset.ei){ECO.imp=t.dataset.ei;render()}else if(t.dataset.ec!==undefined){ECO.c=t.dataset.ec;render()}});
 setInterval(()=>{if(!document.hidden&&liveOn&&mkt=='CAL')loadCal()},3e5);
-ind='🔥 全市場熱門';render();loadMarkets();Promise.allSettled([loadHistory(),loadUniverse()]).then(async()=>{try{mergeUniverseIntoCurated()}catch(e){console.warn('合併 universe 失敗',e)}LOADED=true;await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
+ind='🔥 全市場熱門';render();loadMarkets();loadWatchlist().then(()=>Promise.allSettled([loadHistory(),loadUniverse()])).then(async()=>{try{pruneCurated();mergeUniverseIntoCurated()}catch(e){console.warn('整理精選名單／合併 universe 失敗',e)}LOADED=true;await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
 </script></body></html>
