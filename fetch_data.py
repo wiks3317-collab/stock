@@ -183,7 +183,7 @@ def extra_symbols(u=None):
 LIVE_KEEP_DAYS = 2  # live.json 逐檔保留天數：這次沒抓到的股票沿用上次的報價（保留它自己的 ft/t，不會被當成新價格），超過就剔除
 YF_BATCH = int(os.environ.get("LIVE_YF_BATCH", 60))  # 台股改走 Yahoo 時，每輪最多抓幾檔（上限；被限流會自動縮小）
 _YF = {"cur_h": None, "cur_c": None, "batch": None}   # 輪替游標與目前批次大小（session 是長時間常駐程序，狀態可以留在記憶體）
-_MIS = {"bad": 0, "tick": 0}         # MIS 連續失敗次數：連續失敗就降低重試頻率，避免每分鐘都吃一次錯誤
+_MIS = {"bad": 0, "tick": 0, "cookie": None}         # MIS 連續失敗次數：連續失敗就降低重試頻率，避免每分鐘都吃一次錯誤
 
 # ── 台股即時報價：證交所 MIS（mis.twse.com.tw），一個請求可查幾十檔，上市／上櫃都有，比 Yahoo 逐檔請求穩定得多 ──
 MIS_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
@@ -197,36 +197,60 @@ def _fnum(x):
     except Exception:
         return None
 
+def _mis_get(op, url):
+    """查詢一批；逾時／連線錯誤重試一次（逾時改 10 秒，避免單批卡 20 秒拖慢整輪）"""
+    err = None
+    for i in range(2):
+        try:
+            return json.loads(op.open(url, timeout=10).read().decode("utf-8"))
+        except Exception as e:
+            err = e; time.sleep(1)
+    raise err
+
 def mis_quotes(codes, ft, chunk=60):
-    """回傳 {代號: live.json 格式的報價}。沒有成交價（尚未開盤、暫停交易）的股票不會出現在結果裡。"""
+    """回傳 {代號: live.json 格式的報價}。沒有成交價（尚未成交、暫停交易）的股票不會出現在結果裡。"""
     kinds = tw_kinds()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     op.addheaders = list(MIS_HDR.items())
-    try:
-        op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=20).read()   # 先拿 session cookie，沒有 cookie 可能回空
-    except Exception as e:
-        print("MIS 取 cookie 失敗（仍嘗試直接查詢）：", repr(e)[:100])
+    # 查詢 API 實測不需要 cookie；取 cookie 的頁面若 404 就記住，之後只每 30 輪試一次（避免每輪白打一個請求）
+    if _MIS["cookie"] is not False or _MIS["tick"] % 30 == 0:
+        try:
+            op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=10).read(); _MIS["cookie"] = True
+        except Exception as e:
+            if _MIS["cookie"] is not False:
+                print("MIS 取 cookie 失敗（查詢 API 不需要 cookie，之後略過這一步）：", repr(e)[:80])
+            _MIS["cookie"] = False
     chans = []
     for c in codes:
         k = kinds.get(c)
         if k == "O": chans.append(f"otc_{c}.tw")
         elif k: chans.append(f"tse_{c}.tw")
         else: chans += [f"tse_{c}.tw", f"otc_{c}.tw"]   # 查不到分類就兩邊都問，問不到的會自己被忽略
-    out, errs = {}, 0
+    out, errs, empty, noz, got_msg = {}, 0, 0, 0, 0
     for i in range(0, len(chans), chunk):
-        q = urllib.parse.quote("|".join(chans[i:i + chunk]), safe="|_.")
+        part = chans[i:i + chunk]
+        q = urllib.parse.quote("|".join(part), safe="|_.")
         url = f"{MIS_URL}?ex_ch={q}&json=1&delay=0&_={int(time.time() * 1000)}"
         try:
-            arr = json.loads(op.open(url, timeout=20).read().decode("utf-8")).get("msgArray") or []
+            j = _mis_get(op, url)
+            arr = j.get("msgArray") or []
+            if not arr:   # 空回應（沒有錯誤但沒資料）：多半是被短暫節流，等一下重試一次
+                time.sleep(1.5)
+                j2 = _mis_get(op, url + "&r=1"); arr = j2.get("msgArray") or []
+                if not arr:
+                    empty += 1; print("MIS 這一批回傳空資料：", str(j.get("rtmessage") or j.get("rtcode") or "")[:60])
         except Exception as e:
             errs += 1; print("MIS 這一批失敗：", repr(e)[:120])
             if errs >= 2 and not out:   # 前兩批都失敗：多半是被擋或服務異常，不要把剩下的批次都打一遍
                 break
             continue
+        got_msg += len(arr)
         for m in arr:
             c, p, d = m.get("c"), _fnum(m.get("z")), str(m.get("d") or "")
-            if not c or p is None or len(d) != 8:
+            if not c or len(d) != 8:
                 continue
+            if p is None:
+                noz += 1; continue
             o = _fnum(m.get("o")) or p
             h = _fnum(m.get("h")) or max(o, p)
             l = _fnum(m.get("l")) or min(o, p)
@@ -235,7 +259,8 @@ def mis_quotes(codes, ft, chunk=60):
                            "v": int(_fnum(m.get("v")) or 0),   # MIS 的累計成交量單位已經是「張」
                            "pc": r(pc) if pc else None, "ft": ft}
         time.sleep(0.3)
-    print(f"MIS：查 {len(chans)} 個代碼，取得 {len(out)} 檔（失敗批數 {errs}）")
+    print(f"MIS：查 {len(chans)} 個代碼，回應 {got_msg} 筆，取得成交價 {len(out)} 檔"
+          f"（尚無成交價 {noz} 檔、空回應 {empty} 批、失敗 {errs} 批）")
     if errs and not out:
         raise RuntimeError("MIS 全部失敗")
     return out
@@ -314,6 +339,11 @@ def live(mk=None, keep_min=0):
                 print("MIS 失敗：", repr(e))
         raw = [(m, c, n) for m, c, n in symbols() if m == "TW"]
         got_raw = sum(1 for _, c, _ in raw if "TW" + c in data)
+        if src == "mis":
+            lost = [c for _, c, _ in wanted if "TW" + c not in data]
+            lost_raw = [c for _, c, _ in raw if "TW" + c not in data]
+            if lost:
+                print(f"MIS 未取得 {len(lost)} 檔（其中精選 {len(lost_raw)} 檔）：精選 {lost_raw[:10]}｜其他 {[c for c in lost if c not in lost_raw][:10]}")
         if got_raw < len(raw) * 0.5:   # MIS 沒資料（或太少）：改用 Yahoo，每輪抓不同的一批，輪流湊齊全部名單
             rawset = {c for _, c, _ in raw}
             rest = [e for e in wanted if "TW" + e[1] not in data]
@@ -963,9 +993,11 @@ def session(mk):
         t0, ok = time.time(), False
         try:
             stat = live(mk)
+            t_live = time.time() - t0
             if stat["n"]:
                 publish(); ok = True; fails = 0
-                print(f"發佈完成：{stat['n']} 檔，其中今天有新 K 棒 {stat['today']} 檔，耗時 {time.time() - t0:.0f} 秒", flush=True)
+                print(f"[{dt.datetime.now(TZ):%H:%M:%S}] 發佈完成：{stat['n']} 檔，其中今天有新 K 棒 {stat['today']} 檔，"
+                      f"耗時 {time.time() - t0:.0f} 秒（抓取 {t_live:.0f}＋發佈 {time.time() - t0 - t_live:.0f}）", flush=True)
                 now = dt.datetime.now(ZoneInfo(MKT[mk][0]))
                 # 休市日判斷：開盤 20 分鐘後，連續 4 輪幾乎沒有股票有今天的資料 → 疑似國定假日。
                 # 只在資料來源可靠時才判斷：台股的 Yahoo 資料盤初會延遲十幾分鐘（今天的 K 棒還沒出現），
