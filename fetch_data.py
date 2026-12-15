@@ -355,6 +355,11 @@ def live(mk=None, keep_min=0):
         except (Exception, SystemExit) as e:
             print("Yahoo 失敗：", repr(e)[:120])
     fresh = len(data)
+    codes = sorted(k[len(mk):] if k.startswith(mk) else k for k in data)   # 本輪實際抓到最新報價的代號（TW/US 前綴去掉）
+    lim = int(os.environ.get("LOG_CODES_MAX", 0))   # 0＝全部列出；填數字＝最多列幾檔；-1＝不列
+    if lim >= 0 and codes:
+        shown = codes if lim == 0 else codes[:lim]
+        print(f"本輪最新報價 {len(codes)} 檔：{' '.join(shown)}" + (f" …（另 {len(codes) - lim} 檔略）" if lim and len(codes) > lim else ""), flush=True)
     # 這次沒抓到的股票沿用上次報價（ft/t 保持原樣）。同市場的舊報價若 K 棒日期比這次新抓到的還舊就丟掉，
     # 避免前端把舊日期的 K 棒接在最新一根後面；另一個市場的名單照舊保留到超過保留天數。
     try:
