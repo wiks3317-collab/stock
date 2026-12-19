@@ -1,0 +1,79 @@
+name: ci
+
+# 只在 main 的 push / PR 執行；data 分支是排程產生的資料，不跑 CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: JS 語法檢查（index.html / stock.html inline script）
+        run: |
+          python3 - << 'PY'
+          import re, subprocess, sys, tempfile, os
+          fail = False
+          for f in ["index.html", "stock.html"]:
+              html = open(f, encoding="utf-8").read()
+              scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S)
+              for i, js in enumerate(scripts):
+                  if not js.strip():
+                      continue
+                  with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as t:
+                      t.write(js); path = t.name
+                  r = subprocess.run(["node", "--check", path], capture_output=True, text=True)
+                  os.unlink(path)
+                  if r.returncode != 0:
+                      print(f"::error file={f}::inline script #{i} 語法錯誤\n{r.stderr}")
+                      fail = True
+                  else:
+                      print(f"{f} inline script #{i}: OK")
+          sys.exit(1 if fail else 0)
+          PY
+
+      - name: Python 語法檢查（fetch_data.py）
+        run: python3 -m py_compile fetch_data.py
+
+      - name: 本地連結檢查 + 重複 id 檢查
+        run: |
+          python3 - << 'PY'
+          import re, os, sys
+          from collections import Counter
+          fail = False
+          for f in ["index.html", "stock.html"]:
+              html = open(f, encoding="utf-8").read()
+              # 相對連結（href/src）指向的檔案必須存在
+              for url in re.findall(r'(?:href|src)="([^"]+)"', html):
+                  if re.match(r'^(https?:|data:|mailto:|#|javascript:)', url) or '${' in url:
+                      continue
+                  path = url.split('?')[0].split('#')[0]
+                  if not path or path == './':
+                      path = 'index.html'
+                  elif path.endswith('/'):
+                      path += 'index.html'
+                  if not os.path.exists(path):
+                      print(f"::error file={f}::本地連結不存在: {url}")
+                      fail = True
+              # 重複 id（忽略 JS 模板字串裡的動態 id）
+              ids = [i for i in re.findall(r'\bid="([^"]+)"', html) if '${' not in i]
+              for id_, n in Counter(ids).items():
+                  if n > 1:
+                      print(f"::error file={f}::重複 id: {id_} 出現 {n} 次")
+                      fail = True
+              print(f"{f}: 連結與 id 檢查完成")
+          sys.exit(1 if fail else 0)
+          PY
