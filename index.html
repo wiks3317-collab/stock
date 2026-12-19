@@ -71,6 +71,11 @@ input:focus{outline:none;border-color:var(--ac);background:var(--card);box-shado
 #stamp{color:var(--mu);font-size:12px}
 .chip.live{border:0;background:none;padding:2px 0;font-size:12px;color:var(--mu)}
 .chip.live.on{background:none;color:var(--ac)}
+.data-banner{display:none;margin:14px 0 0;padding:13px 16px;border-radius:10px;font-size:15px;font-weight:600;line-height:1.6}
+.data-banner.show{display:block}
+.data-banner.demo{background:#b42318;color:#fff;border:2px solid #7a271a}
+.data-banner.stale{background:#fef0c7;color:#7a4a00;border:2px solid #dcb02c}
+@media (prefers-color-scheme:dark){.data-banner.stale{background:#4a3800;color:#ffe9a8}}
 .note{margin:10px 0 0;padding:10px 14px;border-radius:8px;background:var(--gut);color:var(--mu);font-size:12px;line-height:1.6}
 
 /* ───────── 內容區 ───────── */
@@ -103,7 +108,7 @@ tr.r:hover{background:color-mix(in srgb,var(--tx) 4%,transparent)}
 .cd{margin-right:8px;color:var(--mu);font-size:13px}
 .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:var(--gut);color:var(--mu);font-size:11px;line-height:18px;vertical-align:1px}
 .tag.nm{margin:4px 0 0}
-.star{display:inline-block;margin:-4px 2px -4px -6px;padding:4px 6px;color:var(--mu);cursor:pointer;user-select:none}
+.star{display:inline-block;margin:-4px 2px -4px -6px;padding:4px 6px;color:var(--mu);cursor:pointer;user-select:none;background:none;border:0;font:inherit}
 .star.on{color:#d9a441}
 .up{color:var(--up)}.dn{color:var(--dn)}
 
@@ -156,19 +161,20 @@ canvas{display:block;width:100%;height:340px}
  <div class="wrap">
   <div class="bar">
    <h1>金融資訊</h1>
-   <div class="seg" role="group" aria-label="市場"><button class="chip on" id="mTW">台股</button><button class="chip" id="mUS">美股</button><button class="chip" id="mFX">匯率</button><button class="chip" id="mCR">加密貨幣</button><button class="chip" id="mGL">全球市場</button><button class="chip" id="mCAL">行事曆</button></div>
+   <div class="seg" role="group" aria-label="市場"><button class="chip on" id="mTW" aria-pressed="true">台股</button><button class="chip" id="mUS" aria-pressed="false">美股</button><button class="chip" id="mFX" aria-pressed="false">匯率</button><button class="chip" id="mCR" aria-pressed="false">加密貨幣</button><button class="chip" id="mGL" aria-pressed="false">全球市場</button><button class="chip" id="mCAL" aria-pressed="false">行事曆</button></div>
    <input id="q" type="search" placeholder="搜尋代號或名稱" aria-label="搜尋代號或名稱">
    <div class="theme-box" aria-label="網頁顏色主題"><button class="theme-sw" data-theme-choice="system" data-t="system" title="跟隨系統" aria-label="跟隨系統"></button><button class="theme-sw" data-theme-choice="light" data-t="light" title="亮色" aria-label="亮色"></button><button class="theme-sw" data-theme-choice="dark" data-t="dark" title="暗色" aria-label="暗色"></button><button class="theme-sw" data-theme-choice="sepia" data-t="sepia" title="復古暖色" aria-label="復古暖色"></button><button class="theme-sw" data-theme-choice="forest" data-t="forest" title="森林綠" aria-label="森林綠"></button><button class="theme-sw" data-theme-choice="ocean" data-t="ocean" title="海洋藍" aria-label="海洋藍"></button><button class="theme-sw" data-theme-choice="dracula" data-t="dracula" title="Dracula" aria-label="Dracula"></button></div>
   </div>
-  <div class="scroll" id="inds"></div>
+  <div class="scroll" id="inds" role="group" aria-label="分類"></div>
  </div>
 </header>
 <div class="wrap">
- <div class="status"><button class="chip live on" id="live">● 即時更新</button><span id="stamp"></span></div>
+ <div class="data-banner" id="dataBanner" role="alert" aria-live="assertive"></div>
+ <div class="status"><button class="chip live on" id="live" aria-pressed="true" aria-label="即時更新開關">● 即時更新</button><span id="stamp"></span></div>
  <div class="note" id="note">資料載入中：資料來自 Yahoo Finance，由 GitHub Actions 盤中約每分鐘更新（實際可能有延遲）。</div>
 </div>
 <main id="main"></main>
-<div id="ov"><div id="md"></div></div>
+<div id="ov"><div id="md" role="dialog" aria-modal="true" aria-label="詳細資訊"></div></div>
 <script>
 const RAW={TW:{
 "電子":{"伺服器":"2317 鴻海,2382 廣達,3231 緯創,6669 緯穎,2356 英業達,3706 神達,2376 技嘉,2353 宏碁","散熱":"3017 奇鋐,3324 雙鴻,6230 尼得科超眾,3653 健策,2421 建準","記憶體":"2408 南亞科,2344 華邦電,2337 旺宏,8299 群聯,3260 威剛","載板":"3037 欣興,8046 南電,3189 景碩,2368 金像電","被動元件":"2327 國巨,2492 華新科,2456 奇力新,3026 禾伸堂","封測":"3711 日月光投控,6239 力成,2449 京元電子,6257 矽格","晶圓製造":"2330 台積電,2303 聯電,5347 世界,6770 力積電,3105 穩懋","IP 專利":"3443 創意,3661 世芯-KY,6531 愛普*,3035 智原,6643 M31","IC 設計":"2454 聯發科,3034 聯詠,2379 瑞昱,4966 譜瑞-KY,6415 矽力*-KY","網通":"2345 智邦,2412 中華電,4906 正文,6285 啟碁,3704 合勤控","組裝代工":"4938 和碩,2324 仁寶,2301 光寶科","面板光電":"2409 友達,3481 群創,3008 大立光,2393 億光"},
@@ -210,10 +216,10 @@ const cls=(s,v)=>(s.m!='US'?v>=0:v<0)?'up':'dn'; // 台股、匯率、加密貨�
 const col=(m,up)=>getComputedStyle(document.documentElement).getPropertyValue((m!='US')==up?'--up':'--dn').trim();
 const f2=n=>n.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fv=s=>{const v=s.k[s.k.length-1].v;return s.m=='TW'?Math.round(v).toLocaleString()+' 張':(v/1e6).toFixed(1)+'M 股'};
-function row(s,i){VIS.push(s.m+s.code);const st=fav.includes(s.m+s.code);return `<tr class="r${PROXY_URL&&!GOT.has(s.m+s.code)?' stale':''}" data-k="${s.m+s.code}"><td><span class="star ${st?'on':''}" data-f="${s.m+s.code}">${st?'★':'☆'}</span>${i?`<span class="rk">${i}</span>`:''}<span class="cd">${s.code}</span>${s.name}${s.tags.slice(0,2).map(t=>`<span class="tag">${t}</span>`).join('')}</td><td class="${cls(s,s.chg)}">${f2(s.p)}</td><td class="${cls(s,s.chg)}">${s.chg>=0?'▲':'▼'} ${Math.abs(s.chg).toFixed(2)}%</td><td>${fv(s)}</td><td>${Math.round(s.score)}</td></tr>`}
+function row(s,i){VIS.push(s.m+s.code);const st=fav.includes(s.m+s.code);return `<tr class="r${PROXY_URL&&!GOT.has(s.m+s.code)?' stale':''}" data-k="${s.m+s.code}"><td><button type="button" class="star ${st?'on':''}" data-f="${s.m+s.code}" aria-pressed="${st}" aria-label="${st?'取消自選':'加入自選'} ${s.code} ${s.name}">${st?'★':'☆'}</button>${i?`<span class="rk">${i}</span>`:''}<span class="cd">${s.code}</span>${s.name}${s.tags.slice(0,2).map(t=>`<span class="tag">${t}</span>`).join('')}</td><td class="${cls(s,s.chg)}">${f2(s.p)}</td><td class="${cls(s,s.chg)}">${s.chg>=0?'▲':'▼'} ${Math.abs(s.chg).toFixed(2)}%</td><td>${fv(s)}</td><td>${Math.round(s.score)}</td></tr>`}
 const th='<div class="tw"><table><tr><th>股票</th><th>現價</th><th>漲跌幅</th><th>成交量</th><th>熱度</th></tr>';
 function render(){if(mkt=='CAL')return renderCal();if(FIN[mkt])return renderFin();SIG='';VIS=[];const m=$('main'),T=TREE[mkt];
- $('inds').innerHTML=['🔥 全市場熱門','⭐ 自選',...(mkt=='TW'?['🏛 三大法人']:[]),...Object.keys(T)].map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}">${x.replace(/^[^\p{L}\p{N}]+/u,'')}</button>`).join('');
+ $('inds').innerHTML=['🔥 全市場熱門','⭐ 自選',...(mkt=='TW'?['🏛 三大法人']:[]),...Object.keys(T)].map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}" aria-pressed="${x==ind}">${x.replace(/^[^\p{L}\p{N}]+/u,'')}</button>`).join('');
  let h='';
  if(q){const r=all().filter(s=>s.m==mkt&&(s.code+s.name).toLowerCase().includes(q.toLowerCase())).slice(0,50);h=`<div class="sec"><h2>搜尋結果（${r.length}） <small style="color:var(--mu)">熱門/分類名單外亦會透過 Yahoo Finance 搜尋</small></h2>${th}${r.map(s=>row(s)).join('')}</table></div></div>`}
  else if(ind=='🔥 全市場熱門'){const r=all().filter(s=>s.m==mkt).sort((a,b)=>b.score-a.score).slice(0,20);h=`<div class="sec"><h2>${mkt=='TW'?'台股':'美股'}全市場熱門 Top 20</h2>${th}${r.map((s,i)=>row(s,i+1)).join('')}</table></div></div>`}
@@ -226,12 +232,12 @@ function news(s){const a=['法人上修目標價，看好後市接單動能','�
 function detail(key,range=90,tab=0){const s=S[key];if(!s)return;if(s.snap)return PROXY_URL?loadStock(s):snapDetail(s);const r=rng(s.r+9),us=s.m=='US',d=new Date(),ex=new Date(+d+(10+Math.floor(r()*60))*864e5),pay=new Date(+ex+25*864e5),cash=us?(.2+r()*1.2):(.5+r()*6);
  const hi=Math.max(...s.k.map(x=>x.h)),lo=Math.min(...s.k.map(x=>x.l));
  const sig=[s.p>s.m5?'站上5日線':'跌破5日線',s.p>s.m20?'站上月線':'跌破月線',s.p>s.m60?'站上季線':'跌破季線',s.rsi>70?'RSI 過熱':s.rsi<30?'RSI 超賣':'RSI 中性',s.kd>80?'KD 高檔':s.kd<20?'KD 低檔':'KD 中性'];
- $('md').innerHTML=`<div class="mh"><div><b class="mt">${s.code} ${s.name}</b><br><span class="tag nm">${us?'美股':'台股'} ・ ${s.i} › ${s.sub}</span></div><button class="chip" id="cl">✕ 關閉</button></div>
+ $('md').innerHTML=`<div class="mh"><div><b class="mt">${s.code} ${s.name}</b><br><span class="tag nm">${us?'美股':'台股'} ・ ${s.i} › ${s.sub}</span></div><button class="chip md-close" aria-label="關閉詳細資訊">✕ 關閉</button></div>
  <div class="px ${cls(s,s.chg)}">${f2(s.p)} <small>${s.chg>=0?'▲':'▼'} ${Math.abs(s.chg).toFixed(2)}%</small></div>
  ${updHtml(key)}
  ${s._sourceMeta?`<div class="note" style="margin:6px 0">行情：${esc(s._sourceMeta.quote||'Yahoo Finance')} ・ 抓取：${esc(s._sourceMeta.fetched||'—')} ${s._sourceMeta.compare?`・ 比對：${esc(s._sourceMeta.compare.status)}${s._sourceMeta.compare.message?' — '+esc(s._sourceMeta.compare.message):''}`:''}</div>`:''}
- <div class="row tabs">${['技術分析','公司資訊 / 除權息','今日新聞'].map((t,i)=>`<button class="chip ${i==tab?'on':''}" data-t="${i}">${t}</button>`).join('')}</div>
- ${tab==0?`<div class="row rg">${[30,60,90,130].map(n=>`<button class="chip ${n==range?'on':''}" data-r="${n}">${n}日</button>`).join('')}<small style="color:var(--mu)"><span style="color:#c8963e">━</span> 5日 <span style="color:#5b86a8">━</span> 月線(20) <span style="color:#8f7aa8">━</span> 季線(60)</small></div><canvas id="cv"></canvas>
+ <div class="row tabs">${['技術分析','公司資訊 / 除權息','今日新聞'].map((t,i)=>`<button class="chip ${i==tab?'on':''}" data-t="${i}" aria-pressed="${i==tab}">${t}</button>`).join('')}</div>
+ ${tab==0?`<div class="row rg">${[30,60,90,130].map(n=>`<button class="chip ${n==range?'on':''}" data-r="${n}" aria-pressed="${n==range}">${n}日</button>`).join('')}<small style="color:var(--mu)"><span style="color:#c8963e">━</span> 5日 <span style="color:#5b86a8">━</span> 月線(20) <span style="color:#8f7aa8">━</span> 季線(60)</small></div><canvas class="kchart" role="img" aria-label="${esc(s.code)} ${esc(s.name)} K 線圖"></canvas>
  <div class="kv" style="margin-top:8px"><div><b>5日線</b>${f2(s.m5)}</div><div><b>月線 (20)</b>${f2(s.m20)}</div><div><b>季線 (60)</b>${f2(s.m60)}</div><div><b>RSI(14)</b>${s.rsi.toFixed(1)}</div><div><b>KD 值(9)</b>${s.kd.toFixed(1)}</div><div><b>量比(對20日均量)</b>${s.vr.toFixed(2)}x</div></div>
  <p><b>訊號：</b>${sig.join('、')}${s.bull?'、<b>多頭排列</b>':''}</p>`
  :tab==1&&DET[key]?infoHtml(s,key):tab==1?`<div class="kv"><div><b>產業</b>${s.i} / ${s.sub}</div><div><b>市值（示範）</b>${(us?(50+r()*3000).toFixed(0)+' 億美元':(300+r()*30000).toFixed(0)+' 億元')}</div><div><b>本益比</b>${(8+r()*30).toFixed(1)}</div><div><b>EPS（近四季）</b>${(s.p/(8+r()*30)).toFixed(2)}</div><div><b>${130}日最高</b>${f2(hi)}</div><div><b>${130}日最低</b>${f2(lo)}</div></div>
@@ -239,9 +245,9 @@ function detail(key,range=90,tab=0){const s=S[key];if(!s)return;if(s.snap)return
  :newsHtml(s,key)}`;
  $('ov').style.display='block';
  if(tab==0)draw(s,range);
- $('md').onclick=e=>{const t=e.target;if(t.id=='cl')$('ov').style.display='none';else if(t.dataset.t)detail(key,range,+t.dataset.t);else if(t.dataset.r)detail(key,+t.dataset.r,0)};cur=[key,range,tab]}
+ $('md').onclick=e=>{const t=e.target;if(t.classList&&t.classList.contains('md-close'))$('ov').style.display='none';else if(t.dataset.t)detail(key,range,+t.dataset.t);else if(t.dataset.r)detail(key,+t.dataset.r,0)};cur=[key,range,tab]}
 let cur=null;
-function draw(s,range){const cv=$('cv'),dp=devicePixelRatio||1,W=cv.clientWidth,H=340;cv.width=W*dp;cv.height=H*dp;const c=cv.getContext('2d');c.scale(dp,dp);
+function draw(s,range){const cv=document.querySelector('#md canvas.kchart');if(!cv)return;const dp=devicePixelRatio||1,W=cv.clientWidth,H=340;cv.width=W*dp;cv.height=H*dp;const c=cv.getContext('2d');c.scale(dp,dp);
  const k=s.k,N=k.length,st=N-range,D=k.slice(st),PH=250,pr=46,bw=(W-pr)/D.length;
  const hi=Math.max(...D.map(x=>x.h)),lo=Math.min(...D.map(x=>x.l)),mv=Math.max(1,...D.map(x=>x.v));
  const Y=v=>10+(hi-v)/(hi-lo||1)*(PH-20),X=i=>i*bw+bw/2;
@@ -258,7 +264,7 @@ const THEME_VALUES=['system','light','dark','sepia','forest','ocean','dracula'];
 function applyTheme(v){
  if(!THEME_VALUES.includes(v))v='system';
  document.documentElement.dataset.theme=v==='system'?'':v;
- document.querySelectorAll('.theme-sw').forEach(b=>b.classList.toggle('on',b.dataset.themeChoice===v));
+ document.querySelectorAll('.theme-sw').forEach(b=>{const on=b.dataset.themeChoice===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  try{localStorage.setItem(THEME_KEY,v)}catch(e){}
 }
 (function(){let v='system';try{v=localStorage.getItem(THEME_KEY)||localStorage.getItem('stock-theme')||localStorage.getItem('diff-theme')||'system'}catch(e){};window.addEventListener('DOMContentLoaded',()=>applyTheme(v))})();
@@ -269,7 +275,7 @@ document.addEventListener('click',e=>{const t=e.target;
  if(t.dataset.i){ind=t.dataset.i;q='';$('q').value='';render();return}
  const tr=t.closest&&t.closest('tr.r');if(tr&&!$('ov').contains(t))(M[tr.dataset.k]?finDetail:detail)(tr.dataset.k)});
 $('ov').addEventListener('click',e=>{if(e.target.id=='ov')$('ov').style.display='none'});
-function setM(m){mkt=m;ind=m=='CAL'?CT[0]:FIN[m]?FIN[m][0]:'🔥 全市場熱門';q='';$('q').value='';['TW','US','FX','CR','GL','CAL'].forEach(x=>$('m'+x).classList.toggle('on',x==m));if(FIN[m]&&!MD)loadMarkets();if(m=='CAL'&&!CD)loadCal();render()}
+function setM(m){mkt=m;ind=m=='CAL'?CT[0]:FIN[m]?FIN[m][0]:'🔥 全市場熱門';q='';$('q').value='';['TW','US','FX','CR','GL','CAL'].forEach(x=>{const b=$('m'+x);b.classList.toggle('on',x==m);b.setAttribute('aria-pressed',x==m)});if(FIN[m]&&!MD)loadMarkets();if(m=='CAL'&&!CD)loadCal();render()}
 ['TW','US','FX','CR','GL','CAL'].forEach(x=>$('m'+x).onclick=()=>setM(x));
 $('q').oninput=e=>{
  q=e.target.value.trim();render();
@@ -288,7 +294,7 @@ $('q').oninput=e=>{
    }catch(err){console.warn('外部搜尋失敗',err)}
  },350);
 };
-$('live').onclick=()=>{liveOn=!liveOn;$('live').classList.toggle('on',liveOn);$('live').textContent=(liveOn?'● ':'○ ')+'即時更新'};
+$('live').onclick=()=>{liveOn=!liveOn;$('live').classList.toggle('on',liveOn);$('live').setAttribute('aria-pressed',liveOn);$('live').textContent=(liveOn?'● ':'○ ')+'即時更新'};
 // 替換成真實 API：回傳 {代號:{price,volume}} 後更新 S[m+code].k 最後一根
 // 資料放在 repo 的 data 分支，經 raw.githubusercontent.com 讀取（支援跨網域，不需重新部署網站）
 // 自動由 xxx.github.io/repo/ 推算；自訂網域或推算錯誤時，把下一行改成 'https://raw.githubusercontent.com/帳號/repo名稱/data/'
@@ -316,9 +322,9 @@ async function getJSON(f,res=6e4){const r=await fetch(DATA_URL+f+'?t='+Math.floo
 async function loadHistory(){try{const h=await getJSON('history.json');let n=0;
  for(const key in h.data){const s=S[key],a=h.data[key];if(!s||!a.length)continue;HIST.add(key);s.k=a.map(x=>({t:x[0],o:x[1],h:x[2],l:x[3],c:x[4],v:x[5]}));n++}
  real=n>0;recalc();render();
- HU=h.updated||'';$('note').innerHTML='資料來源：Yahoo Finance，由 GitHub Actions 定時抓取（可能有延遲）。K 線更新：'+h.updated+'。';loadExtras()}
- catch(e){console.warn('無法載入 history.json，維持示範資料',e)}}
-async function loadQuotes(quiet){try{const q=await getJSON('live.json',15e3);if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);
+ HU=h.updated||'';updateDataBanner();$('note').innerHTML='資料來源：Yahoo Finance，由 GitHub Actions 定時抓取（可能有延遲）。K 線更新：'+h.updated+'。';loadExtras()}
+ catch(e){console.warn('無法載入 history.json，維持示範資料',e)}finally{LOAD_DONE=true;updateDataBanner()}}
+async function loadQuotes(quiet){try{const q=await getJSON('live.json',15e3);if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);updateDataBanner();
  // 定期重載時，只套用比畫面上更新的報價，避免把較舊的排程資料蓋掉剛從 Cloud Run 抓到的價格
  const d={};for(const k in q.data){GOT.add(k);const t=tsOf(q.data[k].ft);if(t){if(t>=(ST[k]||0))QD[k]=q.data[k].t;ST[k]=Math.max(ST[k]||0,t)}if(!(t&&t<=(APPLIED[k]||0)))d[k]=q.data[k]}
  applyQ({...q,data:d})}catch(e){console.warn('live.json 載入失敗',e)}}
@@ -332,7 +338,7 @@ setInterval(async()=>{if(!liveOn)return;tk++;
 const MAP={'半導體業':'電子','電腦及週邊':'電子','光電業':'電子','通信網路':'電子','電子零組件':'電子','電子通路':'電子','資訊服務':'電子','其他電子':'電子','數位雲端':'電子','生技醫療':'生技醫療','航運業':'運輸','觀光餐旅':'百貨零售','貿易百貨':'百貨零售','居家生活':'百貨零售','電子商務':'百貨零售','運動休閒':'百貨零售','金融保險':'金融','建材營造':'營建','綠能環保':'綠能環保','ETF':'ETF','興櫃':'興櫃'};
 const USMAP={'Information Technology':'科技','Health Care':'生技醫療','Financials':'金融','Industrials':'工業運輸','Consumer Discretionary':'零售百貨','Consumer Staples':'零售百貨','Energy':'能源','Utilities':'公用事業','Materials':'原物料','Real Estate':'不動產','Communication Services':'通訊媒體','ETF':'ETF'};
 function snapDetail(s){const l=s.k[1],us=s.m=='US';
- $('md').innerHTML=`<div class="mh"><div><b class="mt">${esc(s.code)} ${esc(s.name)}</b><br><span class="tag nm">${us?'美股':'台股'} ・ ${esc(s.i)} › ${esc(s.sub)}</span></div><button class="chip" id="cl">✕ 關閉</button></div>
+ $('md').innerHTML=`<div class="mh"><div><b class="mt">${esc(s.code)} ${esc(s.name)}</b><br><span class="tag nm">${us?'美股':'台股'} ・ ${esc(s.i)} › ${esc(s.sub)}</span></div><button class="chip md-close" aria-label="關閉詳細資訊">✕ 關閉</button></div>
  <div class="px ${cls(s,s.chg)}">${f2(s.p)} <small>${s.chg>=0?'▲':'▼'} ${Math.abs(s.chg).toFixed(2)}%</small></div>
  ${updHtml(s.m+s.code)}
  <div class="kv"><div><b>開</b>${f2(l.o)}</div><div><b>高</b>${f2(l.h)}</div><div><b>低</b>${f2(l.l)}</div><div><b>昨收</b>${f2(s.pv)}</div><div><b>成交量</b>${fv(s)}</div></div>
@@ -390,7 +396,7 @@ function buildSnaps(){
  UROWS.US.forEach(x=>add('US',x,USMAP[x[2]]||x[2],x[3]));
  for(const m of ['TW','US']){const a=all().filter(s=>s.snap&&s.m==m).sort((p,q)=>p.k[1].c*p.k[1].v-q.k[1].c*q.k[1].v);a.forEach((s,i)=>s.tp=i/(a.length||1))}
  rebuildDynamicTree();recalc();render()}
-async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';UROWS={TW:u.data.TW||[],US:u.data.US||[]};UMISSING=u.data.MISSING||[];
+async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.updated||'';updateDataBanner();UROWS={TW:u.data.TW||[],US:u.data.US||[]};UMISSING=u.data.MISSING||[];
  buildSnaps()
  }catch(e){console.warn('universe.json 載入失敗，只顯示精選名單',e)}}
 // 即時報價轉接服務（Cloud Run）已停用，改由 GitHub Actions 盤中約每分鐘更新 data 分支的 live.json。
@@ -439,6 +445,26 @@ function snapT(k){const s=S[k],a=ST[k]||0;return s&&s.snap&&UT?Math.max(a,tsOf(U
 const FRESH_OPEN_MS=6e5; // 盤中快照 10 分鐘內算新：Actions 每 5 分鐘一輪，加上執行與發佈時間；想更即時可改小，但開頁面時要補抓的股票會變多
 function isFresh(k){const m=k.slice(0,2),t=snapT(k);if(!t)return false;return isOpen(m)?Date.now()-t<FRESH_OPEN_MS:t>=lastClose(m)+3e5}
 function stamp(src,t,warn){const e=$('stamp');if(!e)return;if(!warn){LAST={src,t}}const n=new Date(),p=x=>String(x).padStart(2,'0');e.style.color=warn?'#e5484d':'';e.textContent=src+'・最新抓取 '+(t||'—')+'・'+['TW','US'].map(m=>(m=='TW'?'台股':'美股')+(isOpen(m)?'開盤中':'休市')).join('、')+'・畫面刷新 '+p(n.getHours())+':'+p(n.getMinutes())+':'+p(n.getSeconds())}
+
+// ── 資料狀態橫幅：示範資料（紅）與資料過舊（黃）──
+let LOAD_DONE=false;
+function updateDataBanner(){
+ const b=$('dataBanner');if(!b)return;
+ if(LOAD_DONE&&!real){
+  b.className='data-banner show demo';
+  b.textContent='⚠️ 示範資料：真實行情載入失敗，以下價格為隨機產生的範例，請勿作為投資依據';
+  return;
+ }
+ // 過舊判斷：取所有資料檔最新更新時間，超過 4 天未更新才警示（週末休市 2 天、連假 3 天都正常，不誤報）
+ const newest=Math.max(tsOf(HU),tsOf(UT),tsOf(LAST.t)); // 只看股票資料（markets 是另一支 workflow，不能掩蓋 stock-data 中斷）
+ if(real&&newest&&Date.now()-newest>4*864e5){
+  b.className='data-banner show stale';
+  b.textContent='⚠️ 資料可能已過舊（最後更新：'+fmtTP(newest)+' 台北時間），自動更新（GitHub Actions）可能已中斷，請勿完全依賴以下行情';
+  return;
+ }
+ b.className='data-banner';b.textContent='';
+}
+setInterval(updateDataBanner,3600e3); // 頁面開很久時，每小時重新檢查一次
 async function pget(p){const r=await fetch(PROXY_URL+p);if(!r.ok)throw new Error(r.status);return r.json()}
 async function loadStock(s){snapDetail(s);const key=s.m+s.code;
  try{const d=await pget('/stock?key='+encodeURIComponent(key)+'&name='+encodeURIComponent(s.name));
@@ -489,7 +515,7 @@ const twd=c=>c=='TWD'?1:(M[c+'TWD=X']||{}).p||null;
 function cvtCalc(){const a=+$('ca').value,f=twd($('cf').value),t=twd($('ct').value);$('cr').innerHTML=f&&t&&isFinite(a)?`${a.toLocaleString()} ${$('cf').value} ≈ <b>${(a*f/t).toLocaleString('en',{maximumFractionDigits:4})} ${$('ct').value}</b>`:'—'}
 function renderFin(){VIS=[];const tabs=FIN[mkt];if(!tabs.includes(ind))ind=tabs[0];
  const sig=mkt+ind+q+MU;if(sig==SIG&&$('main').firstChild)return;SIG=sig;
- $('inds').innerHTML=tabs.map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}">${x}</button>`).join('');
+ $('inds').innerHTML=tabs.map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}" aria-pressed="${x==ind}">${x}</button>`).join('');
  const m=$('main');if(!MD){m.innerHTML='<p class="empty">金融行情載入中…（markets.json 由 GitHub Actions 約每 10 分鐘更新）</p>';return}
  $('stamp').textContent='Yahoo Finance／CoinGecko／臺灣銀行・最新抓取 '+MU;
  const hit=s=>!q||(s.code+s.name).toLowerCase().includes(q.toLowerCase()),L=sub=>Object.values(M).filter(s=>s.sub==sub&&hit(s));
@@ -508,14 +534,14 @@ function renderFin(){VIS=[];const tabs=FIN[mkt];if(!tabs.includes(ind))ind=tabs[
  else{h=sec(ind,ind=='利率'?'殖利率（%），漲跌為百分點':'',tbl(H,L(ind).map(s=>frow(s)).join('')))}
  m.innerHTML=h||'<p class="empty">沒有符合的項目</p>'}
 function finDetail(key,range=90){const s=M[key];if(!s)return;range=Math.min(range,s.k.length);const R=s.k.slice(-range),hi=Math.max(...R.map(x=>x.h)),lo=Math.min(...R.map(x=>x.l));
- $('md').innerHTML=`<div class="mh"><div><b class="mt">${esc(s.name)}</b><br><span class="tag nm">${esc(s.code)} ・ ${esc(s.sub)}</span></div><button class="chip" id="cl">✕ 關閉</button></div>
+ $('md').innerHTML=`<div class="mh"><div><b class="mt">${esc(s.name)}</b><br><span class="tag nm">${esc(s.code)} ・ ${esc(s.sub)}</span></div><button class="chip md-close" aria-label="關閉詳細資訊">✕ 關閉</button></div>
  <div class="px ${cls(s,s.chg)}">${fp(s.p)} <small>${chgTxt(s)}</small></div>
- <div class="row rg">${[30,60,90].map(n=>`<button class="chip ${n==range?'on':''}" data-r="${n}">${n}日</button>`).join('')}<small class="mu"><span style="color:#c8963e">━</span> 5日 <span style="color:#5b86a8">━</span> 20日 <span style="color:#8f7aa8">━</span> 60日</small></div><canvas id="cv"></canvas>
+ <div class="row rg">${[30,60,90].map(n=>`<button class="chip ${n==range?'on':''}" data-r="${n}" aria-pressed="${n==range}">${n}日</button>`).join('')}<small class="mu"><span style="color:#c8963e">━</span> 5日 <span style="color:#5b86a8">━</span> 20日 <span style="color:#8f7aa8">━</span> 60日</small></div><canvas class="kchart" role="img" aria-label="${esc(s.name)} 走勢圖"></canvas>
  <div class="kv"><div><b>前一日收盤</b>${fp(s.pv)}</div><div><b>${range}日最高</b>${fp(hi)}</div><div><b>${range}日最低</b>${fp(lo)}</div></div>
  <p class="mu" style="font-size:12px">資料：Yahoo Finance，由 GitHub Actions 約每 10 分鐘更新（可能有延遲）。加密貨幣以 UTC 日界線計算日 K。</p>`;
  $('ov').style.display='block';draw(s,range);cur=null;
- $('md').onclick=e=>{const t=e.target;if(t.id=='cl')$('ov').style.display='none';else if(t.dataset.r)finDetail(key,+t.dataset.r)}}
-async function loadMarkets(){try{const d=await getJSON('markets.json',6e4);MD=d.data;MU=d.updated;
+ $('md').onclick=e=>{const t=e.target;if(t.classList&&t.classList.contains('md-close'))$('ov').style.display='none';else if(t.dataset.r)finDetail(key,+t.dataset.r)}}
+async function loadMarkets(){try{const d=await getJSON('markets.json',6e4);MD=d.data;MU=d.updated;updateDataBanner();
   for(const x of MD.items){const[p,pv]=[x[4],x[5]];M[x[0]]={m:x[2],code:x[0],name:x[1],sub:x[3],p,pv,chg:x[3]=='利率'?p-pv:pv?(p/pv-1)*100:0,k:x[6].map(a=>({t:a[0],o:a[1],h:a[2],l:a[3],c:a[4],v:0}))}}
   if(FIN[mkt]){if(ind=='換算器'&&$('cvt')){SIG=mkt+ind+q+MU;cvtCalc()}else render()}}
  catch(e){console.warn('markets.json 載入失敗',e);if(FIN[mkt]&&!MD)$('main').innerHTML='<p class="empty">金融行情暫時無法載入：markets-data 工作流程可能還沒執行過，請到 GitHub Actions 手動執行一次。</p>'}}
@@ -531,10 +557,10 @@ function chipsHtml(){if(!CHD){if(!CHLOAD)loadChips();return '<p class="empty">�
  const n=v=>`<span class="${v>=0?'up':'dn'}">${v>0?'+':''}${v.toLocaleString()}</span>`,
   tb=(t,a)=>sec(t,'單位：張',`<div class="tw"><table class="tt"><tr><th>股票</th><th>外資</th><th>投信</th><th>自營商</th><th>合計</th></tr>${a.map(r=>`<tr class="r" data-k="TW${esc(r[0])}"><td><span class="cd">${esc(r[0])}</span>${esc(r[1])}</td><td>${n(r[2])}</td><td>${n(r[3])}</td><td>${n(r[4])}</td><td>${n(r[5])}</td></tr>`).join('')}</table></div>`),
   kv=(D.total||[]).map(x=>`<div><b>${esc(x[0])}</b>${n(x[1])} 億</div>`).join('');
- return `<div class="sec" style="padding:16px 20px 8px"><div class="row" style="margin-bottom:8px">${[['A','三大法人合計'],['F','外資'],['T','投信'],['D','自營商']].map(([v,t])=>`<button class="chip ${v==CHK?'on':''}" data-ck="${v}">${t}</button>`).join('')}<button class="chip ${CHETF?'on':''}" data-etf="1">含 ETF</button><small class="mu">資料日期 ${esc(D.date)}（上市；上櫃未含）</small></div>${kv?`<div class="kv">${kv}</div>`:''}</div><div class="industry-grid">${tb('買超 Top 20',top)}${tb('賣超 Top 20',bot)}</div>`}
+ return `<div class="sec" style="padding:16px 20px 8px"><div class="row" style="margin-bottom:8px">${[['A','三大法人合計'],['F','外資'],['T','投信'],['D','自營商']].map(([v,t])=>`<button class="chip ${v==CHK?'on':''}" data-ck="${v}" aria-pressed="${v==CHK}">${t}</button>`).join('')}<button class="chip ${CHETF?'on':''}" data-etf="1" aria-pressed="${CHETF}">含 ETF</button><small class="mu">資料日期 ${esc(D.date)}（上市；上櫃未含）</small></div>${kv?`<div class="kv">${kv}</div>`:''}</div><div class="industry-grid">${tb('買超 Top 20',top)}${tb('賣超 Top 20',bot)}</div>`}
 async function loadCal(){try{const d=await getJSON('calendar.json',3e5);CD=d.data;CU=d.updated}catch(e){if(!CD)CD={err:1}}if(mkt=='CAL'){SIG='';render()}}
 function renderCal(){const sig='CAL'+ind+q+CU+ECO.imp+ECO.c+(CD?1:0);if(sig==SIG&&$('main').firstChild)return;SIG=sig;VIS=[];if(!CT.includes(ind))ind=CT[0];
- $('inds').innerHTML=CT.map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}">${x}</button>`).join('');
+ $('inds').innerHTML=CT.map(x=>`<button class="chip ${x==ind?'on':''}" data-i="${x}" aria-pressed="${x==ind}">${x}</button>`).join('');
  const m=$('main');if(!CD){m.innerHTML='<p class="empty">行事曆載入中…</p>';return}
  if(CD.err){m.innerHTML='<p class="empty">行事曆暫時無法載入：calendar.json 還沒產生。請到 GitHub Actions 手動執行一次 stock-data（mode 填 calendar），或等 markets-data 整點更新。</p>';return}
  $('stamp').textContent='ForexFactory／證交所／Yahoo Finance・最新抓取 '+CU;
@@ -544,7 +570,7 @@ function renderCal(){const sig='CAL'+ind+q+CU+ECO.imp+ECO.c+(CD?1:0);if(sig==SIG
    if(ds!=last){last=ds;rows+=`<tr><td colspan="7" style="${L};font-weight:600;background:var(--gut)">${ds}${dk==t0?'　今天':''}</td></tr>`}
    const col=({High:'var(--up)',Medium:'#d9a441'})[e[3]]||'var(--mu)';
    rows+=`<tr style="${d<Date.now()?'opacity:.55':''}"><td>${isNaN(d)?'—':d.toLocaleTimeString('zh-TW',{timeZone:TZ_,hour:'2-digit',minute:'2-digit',hour12:false})}</td><td style="${L}">${esc(CN2[e[1]]||e[1])}</td><td style="${L}">${esc(e[2])}</td><td><span style="color:${col}">●</span> ${IMPN[e[3]]||esc(e[3])}</td><td>${esc(e[4])||'—'}</td><td>${esc(e[5])||'—'}</td><td>${esc(e[6])||'—'}</td></tr>`}
-  h=`<div class="sec" style="padding:16px 20px 12px"><div class="row" style="margin-bottom:8px">${[['H','僅高重要性'],['M','中以上'],['A','全部']].map(([v,t])=>`<button class="chip ${v==ECO.imp?'on':''}" data-ei="${v}">${t}</button>`).join('')}</div><div class="row">${[['','全部國家'],...cs.map(c=>[c,CN2[c]||c])].map(([v,t])=>`<button class="chip ${v==ECO.c?'on':''}" data-ec="${v}">${t}</button>`).join('')}</div></div>`
+  h=`<div class="sec" style="padding:16px 20px 12px"><div class="row" style="margin-bottom:8px">${[['H','僅高重要性'],['M','中以上'],['A','全部']].map(([v,t])=>`<button class="chip ${v==ECO.imp?'on':''}" data-ei="${v}" aria-pressed="${v==ECO.imp}">${t}</button>`).join('')}</div><div class="row">${[['','全部國家'],...cs.map(c=>[c,CN2[c]||c])].map(([v,t])=>`<button class="chip ${v==ECO.c?'on':''}" data-ec="${v}" aria-pressed="${v==ECO.c}">${t}</button>`).join('')}</div></div>`
    +sec('經濟數據日曆','時間為台北時間；事件名稱為英文原文；來源 ForexFactory（非官方），僅供參考',rows?tbl(['時間','國家','事件','重要性','預測','前值','公布'],rows):'<p class="empty">沒有符合條件的事件'+(ER.eco?'<br><small>'+esc(ER.eco)+'</small>':'')+'</p>')}
  else if(ind=='除權息'){const E=(CD.exdiv||[]).filter(x=>x[0]>=t0&&hit(x[1],x[2])),f4=v=>v==null?'—':+(+v).toFixed(4);
   h=sec('除權息預告','上市＋上櫃。配息率＝本次現金股利÷近四季 EPS（Yahoo，僅供參考；季配、半年配的公司會偏低）；殖利率＝本次現金股利÷股價（單次，非全年）；ETF 沒有 EPS。金額尚未公布者顯示「—」，有歷史配息的會顯示「上次」金額'+(ER.exdiv&&E.length?'　（部分來源失敗：'+esc(ER.exdiv)+'）':''),E.length?tbl(['日期','股票','類型','現金股利','配股／現增','配息率','殖利率'],E.map(x=>{const c=x[4],eps=x[6],px=x[7],po=c&&eps>0?c/eps*100:null,yl=c&&px>0?c/px*100:null;
@@ -556,5 +582,5 @@ document.addEventListener('click',e=>{const t=e.target;
  if(t.dataset.ck){CHK=t.dataset.ck;render()}else if(t.dataset.etf){CHETF=!CHETF;render()}
  else if(t.dataset.ei){ECO.imp=t.dataset.ei;render()}else if(t.dataset.ec!==undefined){ECO.c=t.dataset.ec;render()}});
 setInterval(()=>{if(!document.hidden&&liveOn&&mkt=='CAL')loadCal()},3e5);
-ind='🔥 全市場熱門';render();loadMarkets();loadWatchlist().then(()=>Promise.allSettled([loadHistory(),loadUniverse()])).then(async()=>{try{pruneCurated();mergeUniverseIntoCurated()}catch(e){console.warn('整理精選名單／合併 universe 失敗',e)}LOADED=true;await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
+ind='🔥 全市場熱門';render();loadMarkets();loadWatchlist().then(()=>Promise.allSettled([loadHistory(),loadUniverse()])).then(async()=>{try{pruneCurated();mergeUniverseIntoCurated()}catch(e){console.warn('整理精選名單／合併 universe 失敗',e)}LOADED=true;LOAD_DONE=true;updateDataBanner();await loadQuotes();recalc();render();if(PROXY_URL)proxyQuotes(true).then(()=>{recalc();render()})});
 </script></body></html>

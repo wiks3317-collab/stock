@@ -1,3 +1,6 @@
-yfinance
-pandas
-lxml
+# 鎖定版本（==）：避免 yfinance / pandas 改版（如 API 變更）讓排程抓資料突然壞掉。
+# 升級方式：先確認新版相容性，改這裡的版本號後手動跑一次 stock-data workflow 驗證，
+# 沒問題再合併。版本為 2026-12-19 查 PyPI 的最新穩定版，Python 3.12 相容。
+yfinance==1.9.0
+pandas==3.1.2
+lxml==6.2.1
