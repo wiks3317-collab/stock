@@ -8,7 +8,7 @@
   daily   ：K 線 + 股利/公司資訊 + 新聞 + 全市場名單（收盤後每日）
   universe：只更新全市場名單與當日行情（台股上市/上櫃/興櫃/ETF、美股 S&P500+Nasdaq100+ETF）
   symbols ：開盤前只更新「台股名單」（美股名單沿用上次），並把 watchlist.json 同步到 data 分支
-精選名單讀 watchlist.json（沒有的話才讀 stock.html 內建的 RAW 區塊）；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
+精選名單讀 watchlist.json（沒有的話才讀 index.html 內建的 RAW 區塊）；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
 import csv, datetime as dt, email.utils, io, json, os, re, sys, time
 import shutil, subprocess, tempfile, http.cookiejar
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
@@ -17,13 +17,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import yfinance as yf
 
-HTML, OUT = "stock.html", os.environ.get("OUT_DIR", "data")
+HTML, OUT = "index.html", os.environ.get("OUT_DIR", "data")
 TZ = dt.timezone(dt.timedelta(hours=8))
 
 WATCHLIST = os.path.join(os.path.dirname(HTML), "watchlist.json")
 
 def _wl_items():
-    """精選名單 → [(市場, 代號, 名稱)]。優先讀 watchlist.json；沒有或讀不了，才解析 stock.html 內建的 RAW。"""
+    """精選名單 → [(市場, 代號, 名稱)]。優先讀 watchlist.json；沒有或讀不了，才解析 index.html 內建的 RAW。"""
     out = []
     try:
         wl = json.load(open(WATCHLIST, encoding="utf-8"))
@@ -39,7 +39,7 @@ def _wl_items():
     except FileNotFoundError:
         pass
     except Exception as e:
-        print("watchlist.json 讀取失敗，改用 stock.html 內建名單：", repr(e)[:100])
+        print("watchlist.json 讀取失敗，改用 index.html 內建名單：", repr(e)[:100])
     src = open(HTML, encoding="utf-8").read()
     a = src.index("const RAW="); mid = src.index("US:{", a); end = src.index("const $=", a)
     for mkt, seg in (("TW", src[a:mid]), ("US", src[mid:end])):
@@ -166,7 +166,7 @@ def extra_symbols(u=None):
         except Exception:
             return []
         have = {(m, c) for m, c, _ in symbols()}
-    else:  # 在 Cloud Run 上呼叫：名單由呼叫端提供，沒有 stock.html
+    else:  # 在 Cloud Run 上呼叫：名單由呼叫端提供，沒有 index.html
         have = set()
     out = []
     for m, n_top in (("TW", TW_TOP), ("US", US_TOP)):  # 台股每個產業前 N、美股每個 GICS 子產業前 N
