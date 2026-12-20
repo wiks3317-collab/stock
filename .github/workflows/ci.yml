@@ -47,7 +47,10 @@ jobs:
 
       - name: Python 語法檢查（fetch_data.py）
         run: python3 -m py_compile fetch_data.py
-
+        
+      - name: Python 單元測試（tests/，不連網）
+        run: python3 -m unittest discover -s tests -v
+        
       - name: 本地連結檢查 + 重複 id 檢查
         run: |
           python3 - << 'PY'
