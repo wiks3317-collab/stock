@@ -25,7 +25,12 @@ if(_t&&_t!=='system'&&['light','dark','sepia','forest','ocean','dracula'].includ
 /* ───────── 設計代幣（主題變數；7 組主題名稱與 index.html 共用，請勿改名） ───────── */
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;
  --bg:#f4f5f6;--card:#fff;--tx:#20262b;--mu:#5b6670;--bd:#e4e7ea;--gut:#eceff1;--ac:#3d6079;--up:#c2453f;--dn:#3b8c6a;--prifg:#fff;
- --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;--pad:clamp(16px,3vw,40px)}
+ --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;--pad:clamp(16px,3vw,40px);
+ /* 統一設計代幣（與 trip-planner / Tools / game 同名，映射本站短名） */
+ --card-bg:var(--card);--text:var(--tx);--text-muted:var(--mu);--border:var(--bd);--surface-muted:var(--gut);
+ --primary:var(--ac);--on-primary:var(--prifg);--accent:var(--ac);--danger:var(--up);
+ --font-body:"Inter","Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;--font-heading:var(--font-body);
+ --radius-sm:6px;--radius-md:10px;--radius-lg:14px}
 @media (prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#13171a;--card:#1a1f23;--tx:#e5e9ec;--mu:#8a949c;--bd:#2a3136;--gut:#232a2f;--ac:#8db4cf;--up:#ec6a64;--dn:#5cc596;--prifg:#10171c}}
 html[data-theme=light]{color-scheme:light;--bg:#f4f5f6;--card:#fff;--tx:#20262b;--mu:#5b6670;--bd:#e4e7ea;--gut:#eceff1;--ac:#3d6079;--up:#c2453f;--dn:#3b8c6a;--prifg:#fff}
 html[data-theme=dark]{color-scheme:dark;--bg:#13171a;--card:#1a1f23;--tx:#e5e9ec;--mu:#8a949c;--bd:#2a3136;--gut:#232a2f;--ac:#8db4cf;--up:#ec6a64;--dn:#5cc596;--prifg:#10171c}
