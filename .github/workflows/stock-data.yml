@@ -85,17 +85,6 @@ jobs:
           LIVE_INTERVAL: "60"     # session：每幾秒抓一輪（實際間隔不會短於「抓一輪所需的時間」）
           SESSION_MAX_MIN: "335"  # session：單次最長分鐘數（GitHub 單一 job 上限 6 小時），超過會接力
           GH_TOKEN: ${{ github.token }}
-      - name: 發佈到 data 分支（每次覆蓋，只保留 1 個 commit）
-        if: env.SKIP != '1' && env.MODE != 'session'   # session 模式已經在程式裡每分鐘自己發佈了
-        run: |
-          cd pub
-          rm -rf .git
-          git init -q -b data
-          git config user.name "stock-bot"
-          git config user.email "stock-bot@users.noreply.github.com"
-          git add -A
-          git commit -q -m "data ${MODE} $(date -u +%FT%TZ)"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
       - name: 盤還沒收就接力下一個 session（美股盤超過 6 小時用）
         if: env.SKIP != '1' && env.MODE == 'session' && steps.fetch.outputs.again == 'true'
         run: gh workflow run stock-data.yml --ref "${{ github.ref_name }}" -f mode=session -f market="$MARKET"
