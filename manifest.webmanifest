@@ -1,0 +1,14 @@
+{
+  "name": "金融資訊儀表板",
+  "short_name": "金融資訊",
+  "description": "台股、美股與全球市場行情一頁掌握，資料由 GitHub Actions 自動更新。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#13171a",
+  "theme_color": "#f4f5f6",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

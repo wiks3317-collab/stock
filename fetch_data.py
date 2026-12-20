@@ -18,6 +18,7 @@ import pandas as pd
 import yfinance as yf
 
 HTML, OUT = "index.html", os.environ.get("OUT_DIR", "data")
+WRITTEN = []  # 本次執行實際寫出的資料檔，發佈時只換這些檔案（lease 發佈，避免覆蓋其他流程剛更新的檔案）
 TZ = dt.timezone(dt.timedelta(hours=8))
 
 WATCHLIST = os.path.join(os.path.dirname(HTML), "watchlist.json")
@@ -75,14 +76,14 @@ def sync_watchlist():
         if os.path.exists(WATCHLIST):
             json.load(open(WATCHLIST, encoding="utf-8"))   # 先確認 JSON 格式正確，壞掉的不要發佈
             os.makedirs(OUT, exist_ok=True)
-            shutil.copyfile(WATCHLIST, f"{OUT}/watchlist.json")
+            shutil.copyfile(WATCHLIST, f"{OUT}/watchlist.json"); WRITTEN.append("watchlist.json")
             print("已同步 watchlist.json")
     except Exception as e:
         print("watchlist.json 格式錯誤，未同步：", repr(e)[:120])
 
 def _download(tickers, period):
     df = yf.download(tickers, period=period, interval="1d", group_by="ticker",
-                     auto_adjust=False, threads=True, progress=False)
+                     auto_adjust=False, threads=True, progress=False, timeout=30)
     res = {}
     for t in tickers:
         try:
@@ -130,6 +131,26 @@ r = lambda x: round(float(x), 2)
 vol = lambda m, v: round(float(v) / 1000) if m == "TW" else int(v)  # 台股換算成「張」
 good = lambda v: bool(v) and (not isinstance(v, dict) or any(v.values()))
 
+NEWS_MAX_AGE_DAYS = 14  # 新聞保留上限：來源長期失敗時不要永遠顯示舊新聞
+CURATED_FILES = {"history.json", "details.json", "news.json"}  # 只保留目前精選名單的 key，已移除的股票不留殘檔
+
+def _prune(name, data):
+    if not isinstance(data, dict):
+        return data
+    if name in CURATED_FILES:
+        try:
+            keep = {m + c for m, c, _ in symbols(raw=True)}
+            if keep:
+                data = {k: v for k, v in data.items() if k in keep}
+        except Exception:
+            pass
+    if name == "news.json":
+        cutoff = time.time() - NEWS_MAX_AGE_DAYS * 86400
+        data = {k: [n for n in v if not isinstance(n, dict) or n.get("ts", 0) >= cutoff]
+                for k, v in data.items() if isinstance(v, list)}
+        data = {k: v for k, v in data.items() if v}
+    return data
+
 def write(name, data, merge=True):
     os.makedirs(OUT, exist_ok=True)
     path = f"{OUT}/{name}"
@@ -139,9 +160,11 @@ def write(name, data, merge=True):
             old.update({k: v for k, v in data.items() if good(v)}); data = old
         except Exception:
             pass
+    data = _prune(name, data)
     payload = {"updated": dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M"), "data": data}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+    WRITTEN.append(name)
     print(f"寫入 {path}（{len(data)} 檔）")
 
 def pmap(fn, items, workers=3):
@@ -152,7 +175,7 @@ def save_history(res):
     data = {}
     for key, v in res.items():
         d = v["df"].tail(130)
-        data[key] = [[i.strftime("%m-%d"), r(x.Open), r(x.High), r(x.Low), r(x.Close), vol(v["m"], x.Volume)]
+        data[key] = [[i.strftime("%Y-%m-%d"), r(x.Open), r(x.High), r(x.Low), r(x.Close), vol(v["m"], x.Volume)]
                      for i, x in d.iterrows()]
     write("history.json", data)
 
@@ -255,7 +278,7 @@ def mis_quotes(codes, ft, chunk=60):
             h = _fnum(m.get("h")) or max(o, p)
             l = _fnum(m.get("l")) or min(o, p)
             pc = _fnum(m.get("y"))
-            out[str(c)] = {"t": d[4:6] + "-" + d[6:8], "o": r(o), "h": r(h), "l": r(l), "p": r(p),
+            out[str(c)] = {"t": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "o": r(o), "h": r(h), "l": r(l), "p": r(p),
                            "v": int(_fnum(m.get("v")) or 0),   # MIS 的累計成交量單位已經是「張」
                            "pc": r(pc) if pc else None, "ft": ft}
         time.sleep(0.3)
@@ -267,14 +290,17 @@ def mis_quotes(codes, ft, chunk=60):
 
 def _rec(v, ft):
     d = v["df"]; x = d.iloc[-1]
-    return {"t": d.index[-1].strftime("%m-%d"), "o": r(x.Open), "h": r(x.High), "l": r(x.Low),
+    return {"t": d.index[-1].strftime("%Y-%m-%d"), "o": r(x.Open), "h": r(x.High), "l": r(x.Low),
             "p": r(x.Close), "v": vol(v["m"], x.Volume),
             "pc": r(d.iloc[-2].Close) if len(d) > 1 else None, "ft": ft}
 
 def _bar_date(v):
     try:
-        ref = dt.datetime.strptime(str(v["ft"])[:10], "%Y-%m-%d").date()
-        d = dt.date(ref.year, int(v["t"][:2]), int(v["t"][3:5]))
+        t = str(v["t"])
+        if len(t) == 10:  # 新格式 YYYY-MM-DD
+            return dt.date.fromisoformat(t)
+        ref = dt.datetime.strptime(str(v["ft"])[:10], "%Y-%m-%d").date()  # 舊格式 mm-dd：用 ft 的年份推
+        d = dt.date(ref.year, int(t[:2]), int(t[3:5]))
         return d.replace(year=d.year - 1) if d > ref + dt.timedelta(days=1) else d
     except Exception:
         return None
@@ -380,7 +406,7 @@ def live(mk=None, keep_min=0):
         data[key] = v; kept += 1
     print(f"live.json：本次 {fresh} 檔 + 保留舊資料 {kept} 檔")
     write("live.json", data, merge=False)
-    today = dt.datetime.now(ZoneInfo(MKT[mk][0])).strftime("%m-%d")   # 該市場當地日期，用來判斷今天有沒有開盤
+    today = dt.datetime.now(ZoneInfo(MKT[mk][0])).strftime("%Y-%m-%d")   # 該市場當地日期，用來判斷今天有沒有開盤
     mine = [v for k, v in data.items() if k.startswith(mk) and v.get("ft") == ft]
     return {"n": len(mine), "today": sum(1 for v in mine if v.get("t") == today), "src": src}
 
@@ -446,7 +472,17 @@ def news():
 IND = {"01":"水泥工業","02":"食品工業","03":"塑膠工業","04":"紡織纖維","05":"電機機械","06":"電器電纜","08":"玻璃陶瓷","09":"造紙工業","10":"鋼鐵工業","11":"橡膠工業","12":"汽車工業","14":"建材營造","15":"航運業","16":"觀光餐旅","17":"金融保險","18":"貿易百貨","19":"綜合","20":"其他","21":"化學工業","22":"生技醫療","23":"油電燃氣","24":"半導體業","25":"電腦及週邊","26":"光電業","27":"通信網路","28":"電子零組件","29":"電子通路","30":"資訊服務","31":"其他電子","32":"文化創意","33":"農業科技","34":"電子商務","35":"綠能環保","36":"數位雲端","37":"運動休閒","38":"居家生活"}
 ETFS = {"SPY":"SPDR S&P 500","QQQ":"Invesco QQQ","VOO":"Vanguard S&P 500","VTI":"Vanguard Total Market","IWM":"iShares Russell 2000","DIA":"SPDR Dow Jones","SMH":"VanEck Semiconductor","SOXX":"iShares Semiconductor","XLK":"Tech Select SPDR","XLF":"Financial Select SPDR","XLE":"Energy Select SPDR","XLV":"Health Care Select SPDR","ARKK":"ARK Innovation","TLT":"iShares 20+Y Treasury","GLD":"SPDR Gold","SCHD":"Schwab US Dividend","VIG":"Vanguard Div Appreciation","IBIT":"iShares Bitcoin Trust"}
 UA = {"User-Agent": "Mozilla/5.0"}
-jget = lambda url: json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60))
+def jget(url, tries=3):
+    """JSON GET，失敗退避重試（證交所 OpenAPI 偶發 5xx 不要整批沿用舊資料）。"""
+    last = None
+    for i in range(tries):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30))
+        except Exception as e:
+            last = e
+            if i < tries - 1:
+                time.sleep(2 * (i + 1))
+    raise last
 
 def pick(d, *ks):
     for k in ks:
@@ -479,14 +515,13 @@ def tw_universe():
     def add(c, name, o, h, l, cl, ch, v, mk, date=None):
         if c and cl and keep.fullmatch(str(c)):
             q[str(c)] = [str(c), name, mk, o or cl, h or cl, l or cl, cl, ch or 0, round((v or 0) / 1000), date or ""]
-    def mmdd(x):  # 民國／西元日期字串 → "mm-dd"；認不出來就回空字串
-        iso = roc_date(x) if x else None
-        return iso[5:] if iso else ""
+    def mmdd(x):  # 民國／西元日期字串 → "YYYY-MM-DD"；認不出來就回空字串（函式名保留相容）
+        return (roc_date(x) or "") if x else ""
     twse_day = ""
     try:  # STOCK_DAY_ALL 沒有日期欄位：用「每日市場成交資訊」最新一天當作上市行情的日期（後面還會用舊檔比對，確認資料真的更新了）
         ds = [roc_date(d.get("Date")) for d in jget("https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK") if d.get("Date")]
         ds = [x for x in ds if x]
-        twse_day = max(ds)[5:] if ds else ""
+        twse_day = max(ds) if ds else ""
     except Exception as e:
         print("上市資料日期取得失敗", e)
     try:
@@ -537,7 +572,7 @@ def us_universe():
                 continue
             x, p = d.iloc[-1], d.iloc[-2]
             n, sec, sub = names[t]
-            rows.append([t, n, sec, sub, r(x.Open), r(x.High), r(x.Low), r(x.Close), r(x.Close - p.Close), int(x.Volume), d.index[-1].strftime("%m-%d")])
+            rows.append([t, n, sec, sub, r(x.Open), r(x.High), r(x.Low), r(x.Close), r(x.Close - p.Close), int(x.Volume), d.index[-1].strftime("%Y-%m-%d")])
     print(f"美股：{len(rows)}/{len(tk)} 檔")
     return rows
 
@@ -590,9 +625,16 @@ def universe(only=None):
     write("universe.json", data, merge=False)
 
 def daily():
-    res = fetch("8mo")
-    save_history(res)
+    try:
+        res = fetch("8mo")
+    except (Exception, SystemExit) as e:  # Yahoo 掛掉/限流時，法人、行事曆、名單等不依賴價量的更新照跑
+        print("daily 價量抓取失敗，略過 K 線與公司資訊，其餘照常更新：", repr(e)[:160])
+        res = {}
+    if res:
+        save_history(res)
     for step in (details, news, universe, chips, calendar):  # 其中一項失敗不影響其他
+        if step is details and not res:
+            continue
         try:
             step(res) if step is details else step()
         except Exception as e:
@@ -708,7 +750,7 @@ def markets():
             continue
         x, p = d.iloc[-1], d.iloc[-2]
         rows.append([y, n, g, sub, rr(x.Close), rr(p.Close),
-                     [[i.strftime("%m-%d"), rr(a.Open), rr(a.High), rr(a.Low), rr(a.Close), 0] for i, a in d.tail(90).iterrows()]])
+                     [[i.strftime("%Y-%m-%d"), rr(a.Open), rr(a.High), rr(a.Low), rr(a.Close), 0] for i, a in d.tail(90).iterrows()]])
     print(f"金融行情：{len(rows)}/{len(items)} 項")
     if not rows:
         sys.exit("金融行情全部失敗，不更新檔案")
@@ -933,10 +975,63 @@ def calendar(full=True):
 # 時區, 開始（含開盤前 5 分）, 結束（含收盤後 5 分）, 正式開盤（分鐘，當地時間）
 MKT = {"TW": ("Asia/Taipei", 535, 815, 540), "US": ("America/New_York", 565, 965, 570)}
 
-def market_state(mk):
+def _nth_weekday(year, month, weekday, n):
+    d = dt.date(year, month, 1)
+    return d + dt.timedelta(days=(weekday - d.weekday()) % 7 + 7 * (n - 1))
+
+def _last_weekday(year, month, weekday):
+    d = dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
+    return d - dt.timedelta(days=(d.weekday() - weekday) % 7)
+
+def _observed(d):
+    """固定日期假日落在週末時的補假：週六→週五、週日→週一。"""
+    if d.weekday() == 5:
+        return d - dt.timedelta(days=1)
+    if d.weekday() == 6:
+        return d + dt.timedelta(days=1)
+    return d
+
+def _good_friday(year):
+    # Anonymous Gregorian computus 算復活節，再往前 2 天
+    a, b, c = year % 19, year // 100, year % 100
+    d, e, f = b // 4, b % 4, (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    mm = (a + 11 * h + 22 * l) // 451
+    month, day = (h + l - 7 * mm + 114) // 31, (h + l - 7 * mm + 114) % 31 + 1
+    return dt.date(year, month, day) - dt.timedelta(days=2)
+
+def us_holiday(d):
+    """美股（NYSE）休市日。台股假日不硬編（農曆/補假易錯），靠 session 的『無今日資料』偵測。"""
+    y = d.year
+    fixed = [_observed(dt.date(y, 1, 1)), _observed(dt.date(y, 6, 19)),
+             _observed(dt.date(y, 7, 4)), _observed(dt.date(y, 12, 25))]
+    if d.month == 12 and d.day == 31 and dt.date(y + 1, 1, 1).weekday() == 5:
+        return True  # 元旦週六，12/31 補假
+    floating = [_nth_weekday(y, 1, 0, 3),    # MLK
+                _nth_weekday(y, 2, 0, 3),    # Presidents
+                _good_friday(y),
+                _last_weekday(y, 5, 0),      # Memorial
+                _nth_weekday(y, 9, 0, 1),    # Labor
+                _nth_weekday(y, 11, 3, 4)]   # Thanksgiving
+    return d in fixed or d in floating
+
+def us_early_close(d):
+    """美股提早 13:00 收盤日：感恩節隔日、平安夜、7/3（落在交易日且非假日時）。"""
+    if d.weekday() >= 5 or us_holiday(d):
+        return False
+    return (d == _nth_weekday(d.year, 11, 3, 4) + dt.timedelta(days=1)
+            or (d.month, d.day) in ((12, 24), (7, 3)))
+
+def market_state(mk, now=None):
     tz, a, b, _ = MKT[mk]
-    n = dt.datetime.now(ZoneInfo(tz)); m = n.hour * 60 + n.minute
+    n = now or dt.datetime.now(ZoneInfo(tz)); m = n.hour * 60 + n.minute
     if n.weekday() >= 5: return "closed", 0
+    if mk == "US":
+        if us_holiday(n.date()): return "closed", 0
+        if us_early_close(n.date()): b = 13 * 60 + 5  # 13:00 收盤 + 5 分緩衝
     if m < a: return "before", a - m
     return ("open", 0) if m <= b else ("closed", 0)
 
@@ -1033,3 +1128,9 @@ if __name__ == "__main__":
         sync_watchlist()
     {"history": lambda: save_history(fetch("8mo")), "markets": markets, "chips": chips, "calendar": calendar, "live": live, "daily": daily,
      "universe": universe, "symbols": lambda: universe("TW")}[mode]()
+    # 發佈競態修正：非 session 模式也走 publish() 的 lease 邏輯，只換本次寫出的檔案，
+    # 不用 workflow 把整個 pub/ 快照 force push（會覆蓋 markets/session 剛更新的檔案）。
+    # markets 模式已在 markets() 內發佈；session 每分鐘自行發佈。
+    if mode != "markets" and WRITTEN and (os.environ.get("PUB_REMOTE") or
+            (os.environ.get("GITHUB_REPOSITORY") and os.environ.get("GH_TOKEN"))):
+        publish(*dict.fromkeys(WRITTEN))
