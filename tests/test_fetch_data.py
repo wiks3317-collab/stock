@@ -303,6 +303,14 @@ class TestFugle(unittest.TestCase):
             self.assertEqual(fd.fugle_quotes(["2454"], "2026-12-21 10:20:30"), {})  # 視窗內不再打
         self.assertEqual(len(seen), 2)
 
+    def test_default_per_round_is_40(self):
+        seen = []
+        codes = [str(1000 + i) for i in range(50)]
+        with mock.patch.dict(os.environ, {"FUGLE_API_KEY": "k"}, clear=True), \
+                mock.patch.object(fd.urllib.request, "urlopen", self._fake_urlopen(seen)):
+            out = fd.fugle_quotes(codes, "2026-12-21 10:20:00")
+        self.assertEqual(len(out), 40)   # 預設每輪上限 40（滾動一分鐘 55 不變）
+
     def test_401_disables_for_session(self):
         seen = []
         env = {"FUGLE_API_KEY": "bad"}
@@ -311,6 +319,48 @@ class TestFugle(unittest.TestCase):
             self.assertEqual(fd.fugle_quotes(["2330"], "2026-12-21 10:20:00"), {})
             self.assertEqual(fd.fugle_quotes(["2317"], "2026-12-21 10:21:00"), {})
         self.assertEqual(len(seen), 1)   # 停用後不再打
+
+
+class TestLiveThreeSources(unittest.TestCase):
+    def setUp(self):
+        self.old_mis = dict(fd._MIS); self.old_out = fd.OUT
+        fd.OUT = tempfile.mkdtemp()
+
+    def tearDown(self):
+        fd._MIS.clear(); fd._MIS.update(self.old_mis); fd.OUT = self.old_out
+
+    def _run_live(self, bad, tick):
+        fd._MIS.update({"bad": bad, "tick": tick, "cookie": False, "extra_cursor": 0, "prio_cursor": 0})
+        curated = [("TW", "2330", "台積電"), ("TW", "2317", "鴻海"), ("TW", "2454", "聯發科")]
+        rec = {"t": "2026-12-21", "o": 9, "h": 11, "l": 8, "p": 10, "v": 1, "pc": 9.5, "ft": "x"}
+        calls = {}
+        def fake_fugle(missing, ft, priority=()):
+            calls["fugle_missing"] = list(missing); calls["fugle_prio"] = list(priority)
+            return {"2317": dict(rec)} if "2317" in missing else {}
+        def fake_yf(hot, cold, ft):
+            calls["yf_hot"] = [c for _, c, _ in hot]; calls["yf_cold"] = [c for _, c, _ in cold]
+            return {}
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(fd, "symbols", lambda: curated), \
+                mock.patch.object(fd, "extra_symbols", lambda: [("TW", "9001", "x")]), \
+                mock.patch.object(fd, "mis_quotes", side_effect=RuntimeError("timeout")) as mis, \
+                mock.patch.object(fd, "fugle_quotes", fake_fugle), \
+                mock.patch.object(fd, "yf_rotate", fake_yf), \
+                mock.patch.object(fd, "write", lambda *a, **k: None):
+            fd.live("TW")
+        calls["mis_called"] = mis.called
+        return calls
+
+    def test_mis_probe_every_10_rounds_after_3_failures(self):
+        self.assertFalse(self._run_live(bad=3, tick=4)["mis_called"])   # tick 變 5，非 10 倍數：略過探測
+        self.assertTrue(self._run_live(bad=3, tick=9)["mis_called"])    # tick 變 10：探測一次
+
+    def test_yahoo_rest_excludes_fugle_got(self):
+        calls = self._run_live(bad=0, tick=0)
+        self.assertEqual(calls["fugle_prio"], ["2330", "2317", "2454"])
+        self.assertNotIn("2317", calls["yf_hot"])   # Fugle 已取得的不重複抓
+        self.assertEqual(calls["yf_hot"], ["2330", "2454"])
+        self.assertEqual(calls["yf_cold"], ["9001"])
 
 
 class TestPublishBaseCache(unittest.TestCase):

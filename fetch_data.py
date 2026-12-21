@@ -366,7 +366,7 @@ def _fugle_quote(code, ft, key):
 def fugle_quotes(codes, ft, priority=()):
     """補抓 MIS 缺口：priority（精選缺口）優先、其餘輪替，每輪上限與每分鐘額度都自我節流。
 
-    免費方案 60 次/分鐘：預設每輪最多 30 檔（session 約 30 秒一輪，兩輪剛好用滿額度）、
+    免費方案 60 次/分鐘：預設每輪最多 40 檔（額度分配更均勻，少出現整輪跳過）、
     滾動 60 秒視窗最多 55 次留安全邊際（可用 FUGLE_PER_ROUND／FUGLE_PER_MIN 調整，付費方案可調高）。
     401/403（金鑰或方案問題）停用至 session 結束；429 停 65 秒；其他錯誤只跳過該檔。
     沒有 FUGLE_API_KEY 時直接回 {}，行為與未接 Fugle 時完全相同。
@@ -378,7 +378,7 @@ def fugle_quotes(codes, ft, priority=()):
     if now < _FUGLE["disabled_until"]:
         return {}
     per_min = _fugle_env_int("FUGLE_PER_MIN", 55, 1, 2000)
-    per_round = _fugle_env_int("FUGLE_PER_ROUND", 30, 1, 2000)
+    per_round = _fugle_env_int("FUGLE_PER_ROUND", 40, 1, 2000)
     _FUGLE["calls"] = [t for t in _FUGLE["calls"] if now - t < 60]
     budget = min(per_round, per_min - len(_FUGLE["calls"]))
     if budget <= 0:
@@ -509,7 +509,7 @@ def live(mk=None, keep_min=0):
     data, src = {}, "yf"
     if mk == "TW":
         _MIS["tick"] += 1
-        if _MIS["bad"] >= 3 and _MIS["tick"] % 3:   # MIS 連續失敗：每 3 輪才再試一次，其他輪次直接走 Yahoo 輪替
+        if _MIS["bad"] >= 3 and _MIS["tick"] % 10:   # MIS 連續失敗 >=3：每 10 輪才探測一次（成功即恢復），避免每輪浪費 6 秒 timeout
             print("MIS 近期連續失敗，這一輪略過")
         else:
             try:

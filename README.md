@@ -59,7 +59,7 @@
 
 證交所 MIS 對單一 IP 節流很嚴（一次約 60 檔、連續批次常被擋），所以 session 採循序單路抓取：精選名單先抓、其他名單輪替，任一批失敗就停止本輪、不硬打。單一 session 下精選約每 30–60 秒更新、其他名單輪替約 5 分鐘一輪；MIS 取得精選不到一半時才用 Yahoo 輪替補缺（Yahoo 台股延遲約 20 分鐘，僅備援）。
 
-第二路來源（選用）：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。程式已支援：有 `FUGLE_API_KEY` 時，每輪在 MIS 之後補抓 MIS 缺口（精選缺口優先、其他名單輪替，每輪預設最多 30 檔、滾動一分鐘最多 55 次自我節流），兩路不重複抓、產能相加；沒有金鑰時完全不啟用。啟用步驟：①到 Fugle 註冊會員並申請行情 API Key；②GitHub repo → Settings → Secrets and variables → Actions 新增 `FUGLE_API_KEY`；③`.github/workflows/stock-data.yml`「執行」步驟的 `env:` 加一行 `FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}`。金鑰只放在 Secrets，不要寫進程式或 repo。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限。
+第二路來源（選用）：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。程式已支援：有 `FUGLE_API_KEY` 時，每輪在 MIS 之後補抓 MIS 缺口（精選缺口優先、其他名單輪替，每輪預設最多 40 檔、滾動一分鐘最多 55 次自我節流），兩路不重複抓、產能相加；沒有金鑰時完全不啟用。啟用步驟：①到 Fugle 註冊會員並申請行情 API Key；②GitHub repo → Settings → Secrets and variables → Actions 新增 `FUGLE_API_KEY`；③`.github/workflows/stock-data.yml`「執行」步驟的 `env:` 加一行 `FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}`。金鑰只放在 Secrets，不要寫進程式或 repo。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限。
 
 想再提高頻率，可把 session 分成 3 個平行分片（不同 runner = 不同 IP，各抓 1/3 名單，全部約每 1–2 分鐘更新）。程式已支援，前端會自動合併 `live.json` 與 `live-0..2.json`（ft 新者優先），只需手動改 `.github/workflows/stock-data.yml`：
 
