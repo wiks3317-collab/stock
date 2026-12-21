@@ -27,14 +27,14 @@ permissions:
   actions: write   # session 超過 6 小時要接力時，用來啟動下一個 session
 # session 用獨立的 concurrency 群組：整個盤都占著它，不會擋住收盤後的 daily / universe；
 # 同群組最多 1 個執行中 + 1 個排隊，多出來的觸發會自動被取代（不會重複跑）。
-concurrency:
-  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.mode == 'session') || contains(fromJSON('["55 0 * * 1-5","25 13,14 * * 1-5","15,45 1-5 * * 1-5","15,45 14-20 * * 1-5"]'), github.event.schedule)) && 'stock-live' || 'stock-data' }}-${{ matrix.shard }}
 jobs:
   run:
     strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2]
+    concurrency:
+      group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.mode == 'session') || contains(fromJSON('["55 0 * * 1-5","25 13,14 * * 1-5","15,45 1-5 * * 1-5","15,45 14-20 * * 1-5"]'), github.event.schedule)) && 'stock-live' || 'stock-data' }}-${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
