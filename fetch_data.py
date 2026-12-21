@@ -329,6 +329,100 @@ def mis_quotes(codes, ft, chunk=60, priority=()):
         raise RuntimeError("MIS 全部失敗")
     return out
 
+# ── 台股即時報價第二路：Fugle 富果行情 API（選用，免費基本方案日內行情 60 次/分鐘、一檔一次）──
+# 只有環境變數 FUGLE_API_KEY 有值時才啟用（金鑰放 GitHub Secrets、由 workflow 以 env 傳入，絕不寫進程式或 log）。
+# 用途是補 MIS 沒抓到的缺口（精選缺口優先、其他名單輪替），不與 MIS 重複抓同一檔，兩路產能相加。
+FUGLE_URL = "https://api.fugle.tw/marketdata/v1.0/stock/intraday/quote/"
+_FUGLE = {"calls": [], "prio_cursor": 0, "extra_cursor": 0, "disabled_until": 0.0}
+
+def _fugle_env_int(name, default, lo, hi):
+    try:
+        return max(lo, min(int(os.environ.get(name, default)), hi))
+    except (TypeError, ValueError):
+        return default
+
+def _fugle_quote(code, ft, key):
+    """查一檔 Fugle 即時報價 → live.json 格式；尚無成交價（closePrice 缺）回 None。"""
+    req = urllib.request.Request(FUGLE_URL + urllib.parse.quote(code, safe=""),
+                                 headers={"X-API-KEY": key, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        j = json.loads(resp.read().decode("utf-8"))
+    p, d = _fnum(j.get("closePrice")), str(j.get("date") or "")
+    if p is None or str(j.get("symbol") or code) != code:
+        return None
+    try:
+        dt.date.fromisoformat(d)
+    except ValueError:
+        return None
+    o = _fnum(j.get("openPrice")) or p
+    h = max(_fnum(j.get("highPrice")) or p, o, p)
+    l = min(_fnum(j.get("lowPrice")) or p, o, p)
+    pc = _fnum(j.get("previousClose"))
+    vol = (j.get("total") or {}).get("tradeVolume")
+    return {"t": d, "o": r(o), "h": r(h), "l": r(l), "p": r(p),
+            "v": int(_fnum(vol) or 0),   # Fugle 累計成交量單位為「張」，與 MIS 一致
+            "pc": r(pc) if pc else None, "ft": ft}
+
+def fugle_quotes(codes, ft, priority=()):
+    """補抓 MIS 缺口：priority（精選缺口）優先、其餘輪替，每輪上限與每分鐘額度都自我節流。
+
+    免費方案 60 次/分鐘：預設每輪最多 30 檔（session 約 30 秒一輪，兩輪剛好用滿額度）、
+    滾動 60 秒視窗最多 55 次留安全邊際（可用 FUGLE_PER_ROUND／FUGLE_PER_MIN 調整，付費方案可調高）。
+    401/403（金鑰或方案問題）停用至 session 結束；429 停 65 秒；其他錯誤只跳過該檔。
+    沒有 FUGLE_API_KEY 時直接回 {}，行為與未接 Fugle 時完全相同。
+    """
+    key = os.environ.get("FUGLE_API_KEY", "").strip()
+    if not key:
+        return {}
+    now = time.time()
+    if now < _FUGLE["disabled_until"]:
+        return {}
+    per_min = _fugle_env_int("FUGLE_PER_MIN", 55, 1, 2000)
+    per_round = _fugle_env_int("FUGLE_PER_ROUND", 30, 1, 2000)
+    _FUGLE["calls"] = [t for t in _FUGLE["calls"] if now - t < 60]
+    budget = min(per_round, per_min - len(_FUGLE["calls"]))
+    if budget <= 0:
+        print("Fugle：本分鐘額度已用完，這一輪跳過")
+        return {}
+    codes = [c for c in dict.fromkeys(str(c) for c in codes) if re.fullmatch(r"[0-9A-Za-z]{4,6}", c)]
+    code_set = set(codes)
+    prio = [c for c in dict.fromkeys(str(c) for c in priority) if c in code_set]
+    prio_set = set(prio)
+    extra = [c for c in codes if c not in prio_set]
+    def rotate(lst, cursor_key, k):
+        if not lst or k <= 0:
+            return []
+        cur = _FUGLE[cursor_key] % len(lst)
+        _FUGLE[cursor_key] = (cur + k) % len(lst)
+        return [lst[(cur + i) % len(lst)] for i in range(min(k, len(lst)))]
+    pick_prio = rotate(prio, "prio_cursor", budget)
+    pick = pick_prio + rotate(extra, "extra_cursor", budget - len(pick_prio))
+    if not pick:
+        return {}
+    _FUGLE["calls"] += [now] * len(pick)   # 先預留額度，平行請求也不會超打
+    out, fails = {}, 0
+    def one(code):
+        try:
+            return code, _fugle_quote(code, ft, key), None
+        except Exception as e:
+            return code, None, e
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        for code, rec, err in ex.map(one, pick):
+            if rec:
+                out[code] = rec
+            elif err is not None:
+                fails += 1
+                status = getattr(err, "code", None)
+                if status in (401, 403):
+                    _FUGLE["disabled_until"] = float("inf")
+                    print(f"Fugle 回 {status}（金鑰或方案權限問題），本 session 停用 Fugle；請確認 FUGLE_API_KEY 與方案")
+                elif status == 429:
+                    _FUGLE["disabled_until"] = time.time() + 65
+                    print("Fugle 回 429（額度上限），停 65 秒再試")
+    print(f"Fugle：補抓 {len(pick)} 檔（精選缺口 {len(pick_prio)}／其他 {len(pick) - len(pick_prio)}），"
+          f"取得 {len(out)} 檔、失敗 {fails} 檔，本分鐘已用 {len(_FUGLE['calls'])}/{per_min} 次")
+    return out
+
 def _rec(v, ft):
     d = v["df"]; x = d.iloc[-1]
     return {"t": d.index[-1].strftime("%Y-%m-%d"), "o": r(x.Open), "h": r(x.High), "l": r(x.Low),
@@ -400,7 +494,7 @@ def _in_shard(mk, code, index, count):
     return zlib.crc32(f"{mk}{code}".encode()) % count == index
 
 def live(mk=None, keep_min=0):
-    """台股：證交所 MIS 為主、Yahoo 為備援；美股：Yahoo。（keep_min 保留參數相容，已不使用）"""
+    """台股：證交所 MIS 為主、Fugle 補缺口（有金鑰才啟用）、Yahoo 為備援；美股：Yahoo。（keep_min 保留參數相容，已不使用）"""
     mk = mk or ("TW" if dt.datetime.now(dt.timezone.utc).hour < 8 else "US")  # 台股時段抓台股、美股時段抓美股
     extra = [e for e in extra_symbols() if e[0] == mk]
     print(f"精選名單 + 額外 {len(extra)} 檔（{mk}）")
@@ -427,13 +521,22 @@ def live(mk=None, keep_min=0):
                 _MIS["bad"] += 1
                 print("MIS 失敗：", repr(e))
         raw = curated
-        got_raw = sum(1 for _, c, _ in raw if "TW" + c in data)
         if src == "mis":
             lost = [c for _, c, _ in wanted if "TW" + c not in data]
             lost_raw = [c for _, c, _ in raw if "TW" + c not in data]
             if lost:
                 print(f"MIS 未取得 {len(lost)} 檔（其中精選 {len(lost_raw)} 檔）：精選 {lost_raw[:10]}｜其他 {[c for c in lost if c not in lost_raw][:10]}")
-        if got_raw < len(raw) * 0.5:   # MIS 沒資料（或太少）：改用 Yahoo，每輪抓不同的一批，輪流湊齊全部名單
+        # 第二路 Fugle（有 FUGLE_API_KEY 才啟用）：只補 MIS 缺口，精選缺口優先，不重複抓
+        try:
+            missing = [c for _, c, _ in wanted if "TW" + c not in data]
+            got_fugle = fugle_quotes(missing, ft, priority=[c for _, c, _ in raw if "TW" + c not in data])
+            data.update({"TW" + c: v for c, v in got_fugle.items()})
+            if got_fugle and src != "mis":
+                src = "fugle"
+        except Exception as e:
+            print("Fugle 失敗：", repr(e)[:120])
+        got_raw = sum(1 for _, c, _ in raw if "TW" + c in data)
+        if got_raw < len(raw) * 0.5:   # MIS+Fugle 沒資料（或太少）：改用 Yahoo，每輪抓不同的一批，輪流湊齊全部名單
             rawset = {c for _, c, _ in raw}
             rest = [e for e in wanted if "TW" + e[1] not in data]
             data.update(yf_rotate([e for e in rest if e[1] in rawset], [e for e in rest if e[1] not in rawset], ft))
@@ -1187,8 +1290,8 @@ def session(mk):
                 now = dt.datetime.now(ZoneInfo(MKT[mk][0]))
                 # 休市日判斷：開盤 20 分鐘後，連續 4 輪幾乎沒有股票有今天的資料 → 疑似國定假日。
                 # 只在資料來源可靠時才判斷：台股的 Yahoo 資料盤初會延遲十幾分鐘（今天的 K 棒還沒出現），
-                # 用它判斷會把正常交易日誤判成休市而提早結束；證交所即時報價（mis）和美股 Yahoo 沒有這個問題。
-                if now.hour * 60 + now.minute - MKT[mk][3] >= 20 and stat["n"] >= 20 and (stat.get("src") == "mis" or mk == "US"):
+                # 用它判斷會把正常交易日誤判成休市而提早結束；即時報價（mis／fugle）和美股 Yahoo 沒有這個問題。
+                if now.hour * 60 + now.minute - MKT[mk][3] >= 20 and stat["n"] >= 20 and (stat.get("src") in ("mis", "fugle") or mk == "US"):
                     holiday = holiday + 1 if stat["today"] / stat["n"] < 0.05 else 0
                     if holiday >= 4:
                         print("連續 4 輪都沒有今天的資料，判斷為休市日，結束"); return _out(False)

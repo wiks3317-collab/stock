@@ -248,6 +248,71 @@ class TestLiveFrequency(unittest.TestCase):
         self.assertIn("x.ft<UT", html)
 
 
+class TestFugle(unittest.TestCase):
+    def setUp(self):
+        self.old = dict(fd._FUGLE)
+        fd._FUGLE.update({"calls": [], "prio_cursor": 0, "extra_cursor": 0, "disabled_until": 0.0})
+
+    def tearDown(self):
+        fd._FUGLE.clear(); fd._FUGLE.update(self.old)
+
+    def _fake_urlopen(self, seen, status=None):
+        class Resp:
+            def __init__(self, body):
+                self.body = body
+            def read(self):
+                return self.body
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+        def fake(req, timeout=None):
+            code = req.full_url.rsplit("/", 1)[1]
+            seen.append((code, req.headers.get("X-api-key")))
+            if status:
+                raise fd.urllib.error.HTTPError(req.full_url, status, "err", {}, None)
+            body = {"date": "2026-12-21", "symbol": code, "openPrice": 9, "highPrice": 11,
+                    "lowPrice": 8, "closePrice": 10, "previousClose": 9.5,
+                    "total": {"tradeVolume": 123}}
+            return Resp(json.dumps(body).encode())
+        return fake
+
+    def test_no_key_is_noop(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(fd.fugle_quotes(["2330"], "2026-12-21 10:20:00"), {})
+
+    def test_priority_first_budget_and_parse(self):
+        seen = []
+        env = {"FUGLE_API_KEY": "test-key", "FUGLE_PER_ROUND": "3", "FUGLE_PER_MIN": "55"}
+        codes = ["9001", "9002", "9003", "2330", "2317"]
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(fd.urllib.request, "urlopen", self._fake_urlopen(seen)):
+            out = fd.fugle_quotes(codes, "2026-12-21 10:20:00", priority=["2330", "2317"])
+        self.assertEqual(sorted(out), ["2317", "2330", "9001"])   # 精選缺口優先，額外只補剩餘名額
+        self.assertTrue(all(k == "test-key" for _, k in seen))    # 金鑰走 X-API-KEY header
+        self.assertEqual(out["2330"], {"t": "2026-12-21", "o": 9, "h": 11, "l": 8, "p": 10,
+                                       "v": 123, "pc": 9.5, "ft": "2026-12-21 10:20:00"})
+
+    def test_minute_budget_caps_calls(self):
+        seen = []
+        env = {"FUGLE_API_KEY": "k", "FUGLE_PER_ROUND": "30", "FUGLE_PER_MIN": "2"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(fd.urllib.request, "urlopen", self._fake_urlopen(seen)):
+            out = fd.fugle_quotes(["2330", "2317", "2454"], "2026-12-21 10:20:00")
+            self.assertEqual(len(out), 2)                          # 每分鐘額度先到
+            self.assertEqual(fd.fugle_quotes(["2454"], "2026-12-21 10:20:30"), {})  # 視窗內不再打
+        self.assertEqual(len(seen), 2)
+
+    def test_401_disables_for_session(self):
+        seen = []
+        env = {"FUGLE_API_KEY": "bad"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(fd.urllib.request, "urlopen", self._fake_urlopen(seen, status=401)):
+            self.assertEqual(fd.fugle_quotes(["2330"], "2026-12-21 10:20:00"), {})
+            self.assertEqual(fd.fugle_quotes(["2317"], "2026-12-21 10:21:00"), {})
+        self.assertEqual(len(seen), 1)   # 停用後不再打
+
+
 class TestPublishBaseCache(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
