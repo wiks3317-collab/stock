@@ -28,9 +28,13 @@ permissions:
 # session 用獨立的 concurrency 群組：整個盤都占著它，不會擋住收盤後的 daily / universe；
 # 同群組最多 1 個執行中 + 1 個排隊，多出來的觸發會自動被取代（不會重複跑）。
 concurrency:
-  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.mode == 'session') || contains(fromJSON('["55 0 * * 1-5","25 13,14 * * 1-5","15,45 1-5 * * 1-5","15,45 14-20 * * 1-5"]'), github.event.schedule)) && 'stock-live' || 'stock-data' }}
+  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.mode == 'session') || contains(fromJSON('["55 0 * * 1-5","25 13,14 * * 1-5","15,45 1-5 * * 1-5","15,45 14-20 * * 1-5"]'), github.event.schedule)) && 'stock-live' || 'stock-data' }}-${{ matrix.shard }}
 jobs:
   run:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -83,7 +87,9 @@ jobs:
           TW_TOP: "20"   # live.json 涵蓋的額外名單：台股每個產業前 20 檔（畫面每區只顯示前 10，多留餘裕）
           US_TOP: "10"   # 美股每個 GICS 子產業前 10 檔（等於幾乎涵蓋 S&P500 + Nasdaq100）
           LIVE_INTERVAL: "60"     # session：每幾秒抓一輪（實際間隔不會短於「抓一輪所需的時間」）
-          FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}
+          FUGLE_API_KEY: ${{ matrix.shard == 0 && secrets.FUGLE_API_KEY || '' }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: "3"
           SESSION_MAX_MIN: "335"  # session：單次最長分鐘數（GitHub 單一 job 上限 6 小時），超過會接力
           GH_TOKEN: ${{ github.token }}
       - name: 盤還沒收就接力下一個 session（美股盤超過 6 小時用）
