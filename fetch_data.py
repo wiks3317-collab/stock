@@ -9,11 +9,11 @@
   universe：只更新全市場名單與當日行情（台股上市/上櫃/興櫃/ETF、美股 S&P500+Nasdaq100+ETF）
   symbols ：開盤前只更新「台股名單」（美股名單沿用上次），並把 watchlist.json 同步到 data 分支
 精選名單讀 watchlist.json（沒有的話才讀 index.html 內建的 RAW 區塊）；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
-import csv, datetime as dt, email.utils, io, json, os, re, sys, threading, time
+import csv, datetime as dt, email.utils, io, json, os, re, sys, time
 import shutil, subprocess, tempfile, http.cookiejar
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import yfinance as yf
 
@@ -222,14 +222,9 @@ def _fnum(x):
         return None
 
 def _mis_get(op, url):
-    """查詢一批；逾時／連線錯誤重試一次（逾時改 10 秒，避免單批卡 20 秒拖慢整輪）"""
-    err = None
-    for i in range(2):
-        try:
-            return json.loads(op.open(url, timeout=10).read().decode("utf-8"))
-        except Exception as e:
-            err = e; time.sleep(1)
-    raise err
+    """查詢一批：只打一次、逾時 6 秒。MIS 對單一 IP 節流很嚴，失敗多半是被節流，
+    重試只會拖慢整輪並加重節流；呼叫端失敗即停，下一輪再來。"""
+    return json.loads(op.open(url, timeout=6).read().decode("utf-8"))
 
 def _mis_opener():
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -249,54 +244,42 @@ def _mis_batches(codes, kinds, chunk):
         batches.append(part)
     return batches
 
-_MIS_PACE = {"lock": threading.Lock(), "next": 0.0}
-
-def _mis_pace():
-    """平行抓取仍保留請求起點節奏（預設每 0.15 秒最多啟動一批），避免 3 路同時打爆 MIS 被節流。"""
-    try:
-        gap = max(0.0, min(float(os.environ.get("MIS_PACE_SEC", 0.15)), 1.0))
-    except (TypeError, ValueError):
-        gap = 0.15
-    with _MIS_PACE["lock"]:
-        now = time.monotonic()
-        start = max(now, _MIS_PACE["next"])
-        _MIS_PACE["next"] = start + gap
-    if start > now:
-        time.sleep(start - now)
-
-def _mis_fetch_batch(part, order=0, workers=1):
-    """抓一批 MIS；請求起點經 _mis_pace 錯開，延遲則由少量 workers 平行吸收。"""
-    _mis_pace()
+def _mis_fetch_batch(part):
+    """循序抓一批 MIS（不平行、不重試）：實測 3 路平行會被節流到幾乎全 timeout。"""
     q = urllib.parse.quote("|".join(part), safe="|_.")
     url = f"{MIS_URL}?ex_ch={q}&json=1&delay=0&_={int(time.time() * 1000)}"
-    op = _mis_opener()  # opener 不是 thread-safe，每批用自己的
-    j = _mis_get(op, url)
+    j = _mis_get(_mis_opener(), url)
     arr = j.get("msgArray") or []
-    if not arr:   # 空回應（沒有錯誤但沒資料）：多半是被短暫節流，等一下重試一次
-        time.sleep(1.5)
-        j2 = _mis_get(op, url + "&r=1"); arr = j2.get("msgArray") or []
-        if not arr:
-            return {"arr": [], "empty": 1, "message": str(j.get("rtmessage") or j.get("rtcode") or "")[:60]}
+    if not arr:   # 空回應＝被節流的訊號：不重試，呼叫端立即停止本輪
+        return {"arr": [], "empty": 1, "message": str(j.get("rtmessage") or j.get("rtcode") or "")[:60]}
     return {"arr": arr, "empty": 0, "message": ""}
 
-def mis_quotes(codes, ft, chunk=50, priority=(), workers=3):
+def mis_quotes(codes, ft, chunk=60, priority=()):
     """回傳 {代號: live.json 格式的報價}。沒有成交價（尚未成交、暫停交易）的股票不會出現在結果裡。
 
-    priority（精選名單）每輪排在最前面；其餘 extra 名單以游標輪替起點，即使後段批次被 MIS 節流，
-    下一輪也會從不同位置開始，不會永遠餓死。批次以少量 workers 平行抓取，但保留第一波錯開與空回應重試。
+    循序單路抓取：priority（精選名單）先抓、extra 以游標輪替接著抓，批間停頓約 0.7 秒。
+    任一批 timeout／空回應／失敗就立即停止本輪後續批次（MIS 節流時硬打只會更糟），
+    保留已取得的報價；精選與 extra 的起點每輪輪替，被節流截斷時下一輪換一段優先，不固定餓死尾段。
     """
     kinds = tw_kinds()
-    chunk = max(1, int(chunk)); workers = max(1, min(int(workers), 4))
-    # 去重並保持呼叫端順序；priority 只保留確實在 codes 裡的代號。
+    chunk = max(1, int(chunk))
+    try:
+        gap = max(0.0, min(float(os.environ.get("MIS_GAP_SEC", 0.7)), 3.0))
+    except (TypeError, ValueError):
+        gap = 0.7
     codes = list(dict.fromkeys(str(c) for c in codes))
     code_set = set(codes)
     prio = [c for c in dict.fromkeys(str(c) for c in priority) if c in code_set]
     prio_set = set(prio)
     extra = [c for c in codes if c not in prio_set]
+    # 精選 90 檔＝2 批，若每輪固定順序且第二批常被節流，尾段精選永遠更新不到 → 起點輪替。
+    if len(prio) > chunk:
+        cur = _MIS.get("prio_cursor", 0) % len(prio)
+        prio = prio[cur:] + prio[:cur]
+        _MIS["prio_cursor"] = (cur + chunk) % len(prio)
     if len(extra) > chunk:
         cur = _MIS.get("extra_cursor", 0) % len(extra)
         extra = extra[cur:] + extra[:cur]
-        # 先推進游標：即使本輪後段被節流或整輪失敗，下一輪也會換一段優先。
         _MIS["extra_cursor"] = (cur + chunk) % len(extra)
     batches = _mis_batches(prio, kinds, chunk) + _mis_batches(extra, kinds, chunk)
     chan_count = sum(len(part) for part in batches)
@@ -304,59 +287,45 @@ def mis_quotes(codes, ft, chunk=50, priority=(), workers=3):
     # 查詢 API 實測不需要 cookie；取 cookie 的頁面若 404 就記住，之後只每 30 輪試一次（避免每輪白打一個請求）
     if _MIS["cookie"] is not False or _MIS["tick"] % 30 == 0:
         try:
-            _mis_opener().open("https://mis.twse.com.tw/stock/index.jsp", timeout=10).read(); _MIS["cookie"] = True
+            _mis_opener().open("https://mis.twse.com.tw/stock/index.jsp", timeout=6).read(); _MIS["cookie"] = True
         except Exception as e:
             if _MIS["cookie"] is not False:
                 print("MIS 取 cookie 失敗（查詢 API 不需要 cookie，之後略過這一步）：", repr(e)[:80])
             _MIS["cookie"] = False
 
-    out, errs, empty, noz, got_msg = {}, 0, 0, 0, 0
-    # 分波送出而非一次全丟進 pool：第一波若全是連線錯誤且尚無任何資料，多半是被擋/服務異常，
-    # 就不要把剩餘批次全打一遍（保留原本「前兩批失敗就停」的失敗語意）。
-    for wave_start in range(0, len(batches), workers):
-        wave = batches[wave_start:wave_start + workers]
-        results = []
-        if workers == 1:
-            for j, part in enumerate(wave):
-                try:
-                    results.append(_mis_fetch_batch(part, wave_start + j, workers))
-                except Exception as e:
-                    results.append({"arr": [], "empty": 0, "error": e})
-        else:
-            with ThreadPoolExecutor(max_workers=workers) as ex:
-                futs = [ex.submit(_mis_fetch_batch, part, wave_start + j, workers) for j, part in enumerate(wave)]
-                for fut in as_completed(futs):
-                    try:
-                        results.append(fut.result())
-                    except Exception as e:
-                        results.append({"arr": [], "empty": 0, "error": e})
-        for res in results:
-            if res.get("error") is not None:
-                errs += 1
-                print("MIS 這一批失敗：", repr(res["error"])[:120])
-                continue
-            if res.get("empty"):
-                empty += 1; print("MIS 這一批回傳空資料：", res.get("message", ""))
-            arr = res.get("arr") or []
-            got_msg += len(arr)
-            for m in arr:
-                c, p, d = m.get("c"), _fnum(m.get("z")), str(m.get("d") or "")
-                if not c or len(d) != 8:
-                    continue
-                if p is None:
-                    noz += 1; continue
-                o = _fnum(m.get("o")) or p
-                h = _fnum(m.get("h")) or max(o, p)
-                l = _fnum(m.get("l")) or min(o, p)
-                pc = _fnum(m.get("y"))
-                out[str(c)] = {"t": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "o": r(o), "h": r(h), "l": r(l), "p": r(p),
-                               "v": int(_fnum(m.get("v")) or 0),   # MIS 的累計成交量單位已經是「張」
-                               "pc": r(pc) if pc else None, "ft": ft}
-        if errs >= 2 and not out:
+    out, errs, empty, noz, got_msg, done = {}, 0, 0, 0, 0, 0
+    for i, part in enumerate(batches):
+        if i:
+            time.sleep(gap)
+        try:
+            res = _mis_fetch_batch(part)
+        except Exception as e:
+            errs += 1
+            print(f"MIS 第 {i + 1}/{len(batches)} 批失敗（{repr(e)[:100]}），停止本輪後續批次")
             break
-    print(f"MIS：查 {chan_count} 個代碼（精選優先 {len(prio)} 檔、extra 輪替 {len(extra)} 檔、{len(batches)} 批×{workers} 平行），"
-          f"回應 {got_msg} 筆，取得成交價 {len(out)} 檔（尚無成交價 {noz} 檔、空回應 {empty} 批、失敗 {errs} 批）")
-    if errs and not out:
+        if res.get("empty"):
+            empty += 1
+            print(f"MIS 第 {i + 1}/{len(batches)} 批回傳空資料（疑似節流：{res.get('message', '')}），停止本輪後續批次")
+            break
+        done += 1
+        arr = res.get("arr") or []
+        got_msg += len(arr)
+        for m in arr:
+            c, p, d = m.get("c"), _fnum(m.get("z")), str(m.get("d") or "")
+            if not c or len(d) != 8:
+                continue
+            if p is None:
+                noz += 1; continue
+            o = _fnum(m.get("o")) or p
+            h = _fnum(m.get("h")) or max(o, p)
+            l = _fnum(m.get("l")) or min(o, p)
+            pc = _fnum(m.get("y"))
+            out[str(c)] = {"t": f"{d[:4]}-{d[4:6]}-{d[6:8]}", "o": r(o), "h": r(h), "l": r(l), "p": r(p),
+                           "v": int(_fnum(m.get("v")) or 0),   # MIS 的累計成交量單位已經是「張」
+                           "pc": r(pc) if pc else None, "ft": ft}
+    print(f"MIS：查 {chan_count} 個代碼（精選優先 {len(prio)} 檔、extra 輪替 {len(extra)} 檔、循序 {len(batches)} 批），"
+          f"完成 {done} 批，回應 {got_msg} 筆，取得成交價 {len(out)} 檔（尚無成交價 {noz} 檔、空回應 {empty} 批、失敗 {errs} 批）")
+    if (errs or empty) and not out:
         raise RuntimeError("MIS 全部失敗")
     return out
 
@@ -414,6 +383,22 @@ def yf_rotate(hot, cold, ft):
           f"進度 精選 {st['cur_h'] or 0}/{len(hot)}、其他 {st['cur_c'] or 0}/{len(cold)}")
     return got
 
+def _shard():
+    """分片設定（多 session 分片抓取用）：SHARD_COUNT>1 時依代號穩定切分、寫 live-{index}.json，
+    讓不同 runner IP 各抓一片，避開 MIS 單一 IP 節流。預設 0/1＝不分片，寫 live.json，行為不變。"""
+    try:
+        count = max(1, min(int(os.environ.get("SHARD_COUNT", 1)), 8))
+        index = int(os.environ.get("SHARD_INDEX", 0)) % count
+    except (TypeError, ValueError):
+        index, count = 0, 1
+    return index, count, ("live.json" if count == 1 else f"live-{index}.json")
+
+def _in_shard(mk, code, index, count):
+    if count == 1:
+        return True
+    import zlib
+    return zlib.crc32(f"{mk}{code}".encode()) % count == index
+
 def live(mk=None, keep_min=0):
     """台股：證交所 MIS 為主、Yahoo 為備援；美股：Yahoo。（keep_min 保留參數相容，已不使用）"""
     mk = mk or ("TW" if dt.datetime.now(dt.timezone.utc).hour < 8 else "US")  # 台股時段抓台股、美股時段抓美股
@@ -421,12 +406,16 @@ def live(mk=None, keep_min=0):
     print(f"精選名單 + 額外 {len(extra)} 檔（{mk}）")
     now = dt.datetime.now(TZ)
     ft = now.strftime("%Y-%m-%d %H:%M:%S")
-    curated = [e for e in symbols() if e[0] == mk]
+    shard_i, shard_n, live_file = _shard()
+    curated = [e for e in symbols() if e[0] == mk and _in_shard(mk, e[1], shard_i, shard_n)]
+    extra = [e for e in extra if _in_shard(mk, e[1], shard_i, shard_n)]
+    if shard_n > 1:
+        print(f"分片 {shard_i}/{shard_n}：精選 {len(curated)} 檔、額外 {len(extra)} 檔 → {live_file}")
     wanted = list({(m, c): (m, c, n) for m, c, n in curated + extra}.values())
     data, src = {}, "yf"
     if mk == "TW":
         _MIS["tick"] += 1
-        if _MIS["bad"] >= 3 and _MIS["tick"] % 10:   # MIS 連續失敗：每 10 輪才再試一次，其他輪次直接走 Yahoo 輪替
+        if _MIS["bad"] >= 3 and _MIS["tick"] % 3:   # MIS 連續失敗：每 3 輪才再試一次，其他輪次直接走 Yahoo 輪替
             print("MIS 近期連續失敗，這一輪略過")
         else:
             try:
@@ -463,7 +452,7 @@ def live(mk=None, keep_min=0):
     # 這次沒抓到的股票沿用上次報價（ft/t 保持原樣）。同市場的舊報價若 K 棒日期比這次新抓到的還舊就丟掉，
     # 避免前端把舊日期的 K 棒接在最新一根後面；另一個市場的名單照舊保留到超過保留天數。
     try:
-        old = json.load(open(f"{OUT}/live.json", encoding="utf-8"))["data"]
+        old = json.load(open(f"{OUT}/{live_file}", encoding="utf-8"))["data"]
     except Exception:
         old = {}
     cutoff = (now - dt.timedelta(days=LIVE_KEEP_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
@@ -478,11 +467,11 @@ def live(mk=None, keep_min=0):
             if bd is None or bd < newest:
                 continue
         data[key] = v; kept += 1
-    print(f"live.json：本次 {fresh} 檔 + 保留舊資料 {kept} 檔")
-    write("live.json", data, merge=False)
+    print(f"{live_file}：本次 {fresh} 檔 + 保留舊資料 {kept} 檔")
+    write(live_file, data, merge=False)
     today = dt.datetime.now(ZoneInfo(MKT[mk][0])).strftime("%Y-%m-%d")   # 該市場當地日期，用來判斷今天有沒有開盤
     mine = [v for k, v in data.items() if k.startswith(mk) and v.get("ft") == ft]
-    return {"n": len(mine), "today": sum(1 for v in mine if v.get("t") == today), "src": src}
+    return {"n": len(mine), "today": sum(1 for v in mine if v.get("t") == today), "src": src, "file": live_file}
 
 def details(res):
     def one(kv):
@@ -1192,7 +1181,7 @@ def session(mk):
             stat = live(mk)
             t_live = time.time() - t0
             if stat["n"]:
-                publish(); ok = True; fails = 0
+                publish(stat.get("file") or "live.json"); ok = True; fails = 0
                 print(f"[{dt.datetime.now(TZ):%H:%M:%S}] 發佈完成：{stat['n']} 檔，其中今天有新 K 棒 {stat['today']} 檔，"
                       f"耗時 {time.time() - t0:.0f} 秒（抓取 {t_live:.0f}＋發佈 {time.time() - t0 - t_live:.0f}）", flush=True)
                 now = dt.datetime.now(ZoneInfo(MKT[mk][0]))

@@ -126,7 +126,7 @@ class TestWritePrune(unittest.TestCase):
 class TestLiveFrequency(unittest.TestCase):
     def setUp(self):
         self.old_mis = dict(fd._MIS)
-        fd._MIS.update({"bad": 0, "tick": 1, "cookie": False, "extra_cursor": 0})
+        fd._MIS.update({"bad": 0, "tick": 1, "cookie": False, "extra_cursor": 0, "prio_cursor": 0})
 
     def tearDown(self):
         fd._MIS.clear(); fd._MIS.update(self.old_mis)
@@ -152,22 +152,42 @@ class TestLiveFrequency(unittest.TestCase):
         with mock.patch.object(fd, "tw_kinds", lambda: {c: "L" for c in codes}), \
                 mock.patch.object(fd, "_mis_get", self._fake_mis(calls)), \
                 mock.patch.object(fd.time, "sleep", lambda s: None):
-            out = fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2, priority=["2330"], workers=1)
+            out = fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2, priority=["2330"] )
             self.assertEqual(calls, [["2330"], ["9001", "9002"], ["9003", "9004"], ["9005", "9006"]])
             self.assertEqual(out["2330"]["p"], 10)
             calls.clear()
-            fd.mis_quotes(codes, "2026-12-21 10:20:30", chunk=2, priority=["2330"], workers=1)
+            fd.mis_quotes(codes, "2026-12-21 10:20:30", chunk=2, priority=["2330"] )
             # 精選仍第一；extra 起點往後移一批，上一輪尾段不再永遠排最後。
             self.assertEqual(calls, [["2330"], ["9003", "9004"], ["9005", "9006"], ["9001", "9002"]])
 
-    def test_mis_empty_batch_retries_once(self):
+    def test_mis_empty_batch_stops_without_retry(self):
         calls = []
-        with mock.patch.object(fd, "tw_kinds", lambda: {"2330": "L"}), \
+        codes = ["2330", "9001", "9002"]
+        with mock.patch.object(fd, "tw_kinds", lambda: {c: "L" for c in codes}), \
                 mock.patch.object(fd, "_mis_get", self._fake_mis(calls, empty_first=True)), \
                 mock.patch.object(fd.time, "sleep", lambda s: None):
-            out = fd.mis_quotes(["2330"], "2026-12-21 10:20:00", priority=["2330"], workers=1)
-        self.assertEqual(len(calls), 2)
-        self.assertIn("2330", out)
+            with self.assertRaises(RuntimeError):  # 第一批就空且無任何資料 → 整輪失敗走 Yahoo
+                fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=1, priority=["2330"])
+        self.assertEqual(calls, [["2330"]])  # 不重試、不打後續批次
+
+    def test_mis_failure_midway_keeps_got_and_stops(self):
+        calls = []
+        codes = ["2330", "9001", "9002", "9003"]
+        state = {"n": 0}
+        base = self._fake_mis(calls)
+        def flaky(op, url):
+            state["n"] += 1
+            if state["n"] == 2:
+                q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["ex_ch"][0]
+                calls.append([x.split("_", 1)[1].split(".")[0] for x in q.split("|")])
+                raise TimeoutError("throttled")
+            return base(op, url)
+        with mock.patch.object(fd, "tw_kinds", lambda: {c: "L" for c in codes}), \
+                mock.patch.object(fd, "_mis_get", flaky), \
+                mock.patch.object(fd.time, "sleep", lambda s: None):
+            out = fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=1, priority=["2330"])
+        self.assertEqual(list(out), ["2330"])  # 保留已取得
+        self.assertEqual(len(calls), 2)  # 第二批失敗即停，9002/9003 不打
 
     def test_mis_all_fail_raises_and_stops_early(self):
         calls = []
@@ -176,8 +196,24 @@ class TestLiveFrequency(unittest.TestCase):
                 mock.patch.object(fd, "_mis_get", self._fake_mis(calls, fail=True)), \
                 mock.patch.object(fd.time, "sleep", lambda s: None):
             with self.assertRaises(RuntimeError):
-                fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2, workers=1)
-        self.assertEqual(len(calls), 2)  # 前兩批都失敗就停，不把剩餘批次全打一遍
+                fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2)
+        self.assertEqual(len(calls), 1)  # 第一批失敗就停
+
+    def test_shard_split_is_stable_and_complete(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(fd._shard(), (0, 1, "live.json"))
+        with mock.patch.dict(os.environ, {"SHARD_INDEX": "1", "SHARD_COUNT": "3"}):
+            self.assertEqual(fd._shard(), (1, 3, "live-1.json"))
+        codes = [str(1000 + i) for i in range(300)]
+        parts = [[c for c in codes if fd._in_shard("TW", c, i, 3)] for i in range(3)]
+        self.assertEqual(sorted(sum(parts, [])), codes)  # 不重不漏
+        for p in parts:
+            self.assertTrue(60 < len(p) < 140)  # 大致均分
+
+    def test_frontend_merges_shard_files(self):
+        html = open(os.path.join(os.path.dirname(__file__), "..", "index.html"), encoding="utf-8").read()
+        for needle in ("'live-0.json','live-1.json','live-2.json'", "SHARD_RETRY", "d.data[k].ft"):
+            self.assertIn(needle, html)
 
     def test_live_interval_default_and_cap(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -207,7 +243,7 @@ class TestLiveFrequency(unittest.TestCase):
     def test_frontend_poll_and_cache_bucket(self):
         with open(os.path.join(os.path.dirname(__file__), "..", "index.html"), encoding="utf-8") as f:
             html = f.read()
-        self.assertIn("getJSON('live.json',5e3)", html)
+        self.assertIn("getJSON(f,5e3)", html)
         self.assertIn("10 個 tick × 1 秒 = 10 秒", html)
         self.assertIn("x.ft<UT", html)
 

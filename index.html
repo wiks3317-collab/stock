@@ -383,10 +383,20 @@ async function loadHistory(){try{const h=await getJSON('history.json');let n=0;
  real=n>0;DATA_VER++;recalc();render();
  HU=h.updated||'';updateDataBanner();$('note').innerHTML='資料來源：Yahoo Finance，由 GitHub Actions 定時抓取（可能有延遲）。K 線更新：'+esc(h.updated)+'。'}
  catch(e){console.warn('無法載入 history.json，維持示範資料',e)}finally{LOAD_DONE=true;updateDataBanner()}}
-let LIVE_UPDATED='';
-async function loadQuotes(quiet){try{const q=await getJSON('live.json',5e3);if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);updateDataBanner();
- if(q.updated===LIVE_UPDATED)return false;  // 資料沒變：不重套用、不重繪
- LIVE_UPDATED=q.updated;
+let LIVE_UPDATED='',SHARD_RETRY=0;  // 分片檔不存在時不每 10 秒打 404：5 分鐘後再探測一次
+async function loadQuotes(quiet){try{
+ // 同時讀 live.json 與分片 live-0..2.json（多 session 分片抓取時才有），存在才合併、ft 新者優先；無分片檔不報錯
+ const files=['live.json'];if(Date.now()>=SHARD_RETRY)files.push('live-0.json','live-1.json','live-2.json');
+ const rs=await Promise.all(files.map(f=>getJSON(f,5e3).then(d=>({f,d})).catch(()=>null)));
+ const ok=rs.filter(Boolean);if(!ok.length)throw new Error('live.json 無法載入');
+ if(files.length>1&&!ok.some(x=>x.f!=='live.json'))SHARD_RETRY=Date.now()+3e5;else if(ok.some(x=>x.f!=='live.json'))SHARD_RETRY=0;
+ const q={updated:'',data:{}};
+ for(const {d} of ok){if(d.updated>q.updated)q.updated=d.updated;
+  for(const k in d.data){const cur=q.data[k];if(!cur||String(d.data[k].ft||'')>String(cur.ft||''))q.data[k]=d.data[k]}}
+ if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);updateDataBanner();
+ const sig=ok.map(x=>x.f+'@'+x.d.updated).join('|');
+ if(sig===LIVE_UPDATED)return false;  // 資料沒變：不重套用、不重繪
+ LIVE_UPDATED=sig;
  for(const k in q.data){const t=tsOf(q.data[k].ft);if(t){if(t>=(ST[k]||0))QD[k]=q.data[k].t;ST[k]=Math.max(ST[k]||0,t)}
   if(k.startsWith('TW')||k.startsWith('US'))noteDataDate(k.slice(0,2),q.data[k].t)}
  applyQ(q);DATA_VER++;return true}catch(e){console.warn('live.json 載入失敗',e);return false}}
