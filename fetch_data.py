@@ -477,15 +477,37 @@ def yf_rotate(hot, cold, ft):
           f"進度 精選 {st['cur_h'] or 0}/{len(hot)}、其他 {st['cur_c'] or 0}/{len(cold)}")
     return got
 
-def _shard():
-    """分片設定（多 session 分片抓取用）：SHARD_COUNT>1 時依代號穩定切分、寫 live-{index}.json，
-    讓不同 runner IP 各抓一片，避開 MIS 單一 IP 節流。預設 0/1＝不分片，寫 live.json，行為不變。"""
+_IN_SESSION = False  # 只有 session 模式才分片；workflow 的 matrix 對所有模式都展開 3 個 job，非 session 不能跟著分片
+
+def _shard_env():
+    """原始分片環境變數 → (index, count)。解析失敗或未設定時回 (0, 1)＝不分片。"""
     try:
         count = max(1, min(int(os.environ.get("SHARD_COUNT", 1)), 8))
         index = int(os.environ.get("SHARD_INDEX", 0)) % count
     except (TypeError, ValueError):
         index, count = 0, 1
+    return index, count
+
+def _shard():
+    """分片設定（多 session 分片抓取用）：session 模式且 SHARD_COUNT>1 時依代號穩定切分、寫 live-{index}.json，
+    讓不同 runner IP 各抓一片，避開 MIS 單一 IP 節流。非 session 模式一律不分片（寫 live.json、抓完整名單），
+    避免 daily/universe/live 等被 matrix ×3 各抓 1/3 又互相覆蓋。"""
+    if not _IN_SESSION:
+        return 0, 1, "live.json"
+    index, count = _shard_env()
     return index, count, ("live.json" if count == 1 else f"live-{index}.json")
+
+def _non_session_skip(mode):
+    """非 session 模式是否應直接結束：matrix 展開的非 shard 0 job 不抓取、不發佈，只由 shard 0 完整執行一次。"""
+    if mode == "session":
+        return False
+    index, count = _shard_env()
+    return count > 1 and index != 0
+
+def _relay_allowed():
+    """接力 dispatch 只准 shard 0：一次 gh workflow run 會啟動完整 matrix（3 個分片 job），
+    若 3 個分片都觸發接力會變成 3×3＝9 個 job。未分片時 index 為 0，行為不變。"""
+    return _shard_env()[0] == 0
 
 def _in_shard(mk, code, index, count):
     if count == 1:
@@ -542,7 +564,9 @@ def live(mk=None, keep_min=0):
             data.update(yf_rotate([e for e in rest if e[1] in rawset], [e for e in rest if e[1] not in rawset], ft))
     else:
         try:
-            for key, v in fetch("5d", extra, only=mk).items():
+            # 用 pick 指定已分片的精選＋extra 名單；若用 fetch(extra, only=mk)，fetch 會自己再抓
+            # 完整精選名單（symbols()），3 個分片就會各抓全部美股精選，分片形同虛設。
+            for key, v in fetch("5d", pick=wanted).items():
                 data[key] = _rec(v, ft)
         except (Exception, SystemExit) as e:
             print("Yahoo 失敗：", repr(e)[:120])
@@ -1253,6 +1277,12 @@ def publish(*names):
     raise RuntimeError("push 失敗：data 分支被同時更新，重試 3 次仍失敗")
 
 def _out(again):
+    # 接力只由 shard 0 觸發 workflow 的 gh workflow run（一次啟動完整 3 分片 matrix）；
+    # shard 1/2 即使超時也寫 again=false 直接結束，等 shard 0 接力啟動的新 matrix 補上自己的分片。
+    if again and not _relay_allowed():
+        index, count = _shard_env()
+        print(f"分片 {index}/{count} 超時結束：接力只由 shard 0 觸發，本分片不 dispatch")
+        again = False
     f = os.environ.get("GITHUB_OUTPUT")
     if f:
         with open(f, "a") as fh: fh.write(f"again={'true' if again else 'false'}\n")
@@ -1269,6 +1299,14 @@ def _live_interval():
     return max(10, min(v, 30))
 
 def session(mk):
+    global _IN_SESSION
+    prev, _IN_SESSION = _IN_SESSION, True   # 分片只在 session 模式生效（見 _shard）
+    try:
+        return _session_loop(mk)
+    finally:
+        _IN_SESSION = prev
+
+def _session_loop(mk):
     interval = _live_interval()
     max_sec = int(os.environ.get("SESSION_MAX_MIN", 335)) * 60   # GitHub 單一 job 上限 6 小時：超過就交棒給下一個 session
     t_start, fails, holiday = time.time(), 0, 0
@@ -1309,10 +1347,17 @@ def session(mk):
             print("已達單次 session 上限"); return _out(market_state(mk)[0] == "open")
         time.sleep(wait_s)
 
-if __name__ == "__main__":
-    mode = sys.argv[1]
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    mode = argv[0]
+    if _non_session_skip(mode):
+        # workflow 的 matrix 對所有模式都展開 3 個 job；非 session 只准 shard 0 執行，
+        # 其餘分片直接結束、不抓取也不 publish，避免 daily/universe 等被 ×3 互相覆蓋。
+        index, count = _shard_env()
+        print(f"非 session 模式（{mode}）不分片：shard {index}/{count} 直接結束，不抓取、不發佈（只由 shard 0 執行）")
+        return 0
     if mode == "session":
-        sys.exit(session(sys.argv[2] if len(sys.argv) > 2 else "TW"))
+        return session(argv[1] if len(argv) > 1 else "TW")
     if mode in ("history", "daily", "universe", "symbols"):
         sync_watchlist()
     {"history": lambda: save_history(fetch("8mo")), "markets": markets, "chips": chips, "calendar": calendar, "live": live, "daily": daily,
@@ -1323,3 +1368,7 @@ if __name__ == "__main__":
     if mode != "markets" and WRITTEN and (os.environ.get("PUB_REMOTE") or
             (os.environ.get("GITHUB_REPOSITORY") and os.environ.get("GH_TOKEN"))):
         publish(*dict.fromkeys(WRITTEN))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

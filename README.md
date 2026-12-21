@@ -10,12 +10,12 @@
 - **個股詳情**：K 線圖、公司資訊、除權息、相關新聞（Google 新聞 + Yahoo Finance RSS 交叉整理、去重）
 - **匯率 / 加密貨幣 / 全球市場**：主要貨幣、加密資產與全球指數行情
 - **行事曆**：除權息預告、財報日與經濟數據日曆
-- 盤中即時報價精選名單約每 30–60 秒更新（精選優先循序抓取、其他名單輪替；可選 3 分片平行加速，見文末），畫面會標示資料來源與抓取時間
+- 盤中即時報價已啟用 3 分片平行抓取：精選名單約每 30–60 秒更新、其他名單輪替約 1–2 分鐘一輪（受證交所 MIS 節流影響，實際以畫面標示的抓取時間為準），畫面會標示資料來源與抓取時間
 
 ## 技術
 
 - 前端：`index.html` 單頁，部署於 GitHub Pages（舊連結 `stock.html` 會自動轉址到首頁）
-- 資料：`fetch_data.py`（Python + yfinance / pandas）抓取行情，由 GitHub Actions 排程執行——盤中常駐 session 約每 30 秒更新即時報價，收盤後更新 K 線、股利與新聞
+- 資料：`fetch_data.py`（Python + yfinance / pandas）抓取行情，由 GitHub Actions 排程執行——盤中常駐 session 以 3 分片平行抓取即時報價（精選名單約每 30–60 秒更新、其他名單輪替約 1–2 分鐘一輪），收盤後更新 K 線、股利與新聞
 - 資料檔發布在 `data` 分支，前端直接讀取，不需重新部署網站
 - 精選名單可透過 `watchlist.json` 自行編輯
 
@@ -55,39 +55,16 @@
 - 純函數單元測試（不連網、不需安裝套件）：`python3 -m unittest discover -s tests`
 - 資料日期格式為 `YYYY-MM-DD`（舊資料的 `mm-dd` 前端仍可讀）。
 
-## 盤中即時報價與分片（選用）
+## 盤中即時報價與分片（已啟用）
 
-證交所 MIS 對單一 IP 節流很嚴（一次約 60 檔、連續批次常被擋），所以 session 採循序單路抓取：精選名單先抓、其他名單輪替，任一批失敗就停止本輪、不硬打。單一 session 下精選約每 30–60 秒更新、其他名單輪替約 5 分鐘一輪；MIS 取得精選不到一半時才用 Yahoo 輪替補缺（Yahoo 台股延遲約 20 分鐘，僅備援）。
+證交所 MIS 對單一 IP 節流很嚴（一次約 60 檔、連續批次常被擋），所以盤中 session 已啟用 3 分片平行抓取（`.github/workflows/stock-data.yml` 的 matrix `shard: [0, 1, 2]`，不同 runner = 不同 IP，各抓 1/3 名單，分別寫 `live-0.json`～`live-2.json`，前端自動合併、以 ft 新者優先）。每個分片內仍是循序單路抓取：精選名單先抓、其他名單輪替，任一批失敗就停止本輪、不硬打。目前頻率：精選名單約每 30–60 秒更新、其他名單輪替約 1–2 分鐘一輪（受 MIS 節流影響，實際以畫面標示的抓取時間為準）；MIS 取得精選不到一半時才用 Yahoo 輪替補缺（Yahoo 台股延遲約 20 分鐘，僅備援）。美股 session 同樣依分片切分精選與其他名單，不會 3 片各抓全部。
 
-第二路來源（選用）：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。程式已支援：有 `FUGLE_API_KEY` 時，每輪在 MIS 之後補抓 MIS 缺口（精選缺口優先、其他名單輪替，每輪預設最多 40 檔、滾動一分鐘最多 55 次自我節流），兩路不重複抓、產能相加；沒有金鑰時完全不啟用。啟用步驟：①到 Fugle 註冊會員並申請行情 API Key；②GitHub repo → Settings → Secrets and variables → Actions 新增 `FUGLE_API_KEY`；③`.github/workflows/stock-data.yml`「執行」步驟的 `env:` 加一行 `FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}`。金鑰只放在 Secrets，不要寫進程式或 repo。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限。
+分片只在 session 模式生效：workflow 的 matrix 對所有模式都會展開 3 個 job，但程式內建止血——非 session 模式（daily/universe/symbols/live 等）只有 shard 0 完整執行一次（忽略 `SHARD_COUNT`、抓完整名單），shard 1/2 直接結束、不抓取也不發佈，避免同一份資料被 ×3 互相覆蓋。concurrency 群組帶分片編號（`...-${{ matrix.shard }}`），3 個分片不會互相排隊取代。
 
-想再提高頻率，可把 session 分成 3 個平行分片（不同 runner = 不同 IP，各抓 1/3 名單，全部約每 1–2 分鐘更新）。程式已支援，前端會自動合併 `live.json` 與 `live-0..2.json`（ft 新者優先），只需手動改 `.github/workflows/stock-data.yml`：
+接力（session 超過 6 小時上限、盤還沒收）只由 shard 0 觸發：程式只有 shard 0 會輸出 `again=true`，workflow 的 `gh workflow run` 一次啟動完整的 3 分片 matrix；shard 1/2 超時直接結束、等接力啟動的新 matrix 補上自己的分片，不會變成 3×3＝9 個 job。
 
-1. job 加 matrix 分片，並把分片編號傳給程式：
+第二路來源：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。workflow 只把 `FUGLE_API_KEY` 傳給 shard 0（免費額度是同一把金鑰共用，3 個分片同時打會超額），所以覆蓋不對稱：只有 shard 0 負責的那 1/3 名單能在 MIS 之後用 Fugle 補缺口（精選缺口優先、其他名單輪替，每輪預設最多 40 檔、滾動一分鐘最多 55 次自我節流，兩路不重複抓）；shard 1/2 的 2/3 名單只靠 MIS（MIS 取得精選不到一半時才有 Yahoo 備援），MIS 被節流時這兩片的更新可能比 shard 0 慢，這是預期現象、不是故障。金鑰只放在 GitHub Secrets（Settings → Secrets and variables → Actions 的 `FUGLE_API_KEY`），不要寫進程式或 repo；沒有設定金鑰時 Fugle 完全不啟用。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限，若要讓 3 個分片都用 Fugle，需先確認方案額度夠 3 路共用。
 
-   ```yaml
-   jobs:
-     run:
-       strategy:
-         fail-fast: false
-         matrix:
-           shard: [0, 1, 2]
-       env:
-         SHARD_INDEX: ${{ matrix.shard }}
-         SHARD_COUNT: "3"
-   ```
-
-   非 session 模式（daily/universe 等）不要分片：可用條件讓 matrix 只在 session 觸發時展開，或在「決定模式」步驟依模式把 `SHARD_COUNT` 寫入 `$GITHUB_ENV`（session 才設 3、其餘設 1），matrix 固定 3 個 job、非 session 時只有 shard 0 實際執行、其餘直接結束。
-
-2. concurrency 群組要帶分片編號，否則 3 個分片會互相排隊取代：
-
-   ```yaml
-   concurrency:
-     group: ${{ ... }}-${{ matrix.shard }}
-   ```
-
-   （把原本的 group 字串後面接上 `-${{ matrix.shard }}` 即可；非 session 模式同樣帶編號不影響。）
-
-3. 接力（session 超過 6 小時）維持原邏輯即可：`gh workflow run` 會一次啟動 3 個分片 job，各自接力自己的分片。
+> ⚠️ **請手動取消舊的單 session（若還在跑）**：分片上線前啟動的舊 session 沒有分片編號、寫的是 `live.json`，concurrency 群組也與新分片不同，不會被新 session 自動取代。若 Actions 裡還有舊單 session 在跑，請手動取消它，避免與 3 分片同時抓取加重 MIS 節流、並覆蓋 `live.json`；之後的 session 由排程與接力以 3 分片啟動即可。
 
 注意：3 分片 = Actions 用量約 3 倍；分片檔 `live-0..2.json` 會留在 data 分支，之後若改回單 session，前端仍會讀到舊分片檔但以 ft 新者優先，不影響正確性（想清掉可手動刪 data 分支的檔案）。

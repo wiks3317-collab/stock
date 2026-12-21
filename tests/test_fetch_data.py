@@ -202,8 +202,11 @@ class TestLiveFrequency(unittest.TestCase):
     def test_shard_split_is_stable_and_complete(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(fd._shard(), (0, 1, "live.json"))
+        # 分片只在 session 模式生效：非 session 即使環境有 SHARD_* 也一律不分片。
         with mock.patch.dict(os.environ, {"SHARD_INDEX": "1", "SHARD_COUNT": "3"}):
-            self.assertEqual(fd._shard(), (1, 3, "live-1.json"))
+            self.assertEqual(fd._shard(), (0, 1, "live.json"))
+            with mock.patch.object(fd, "_IN_SESSION", True):
+                self.assertEqual(fd._shard(), (1, 3, "live-1.json"))
         codes = [str(1000 + i) for i in range(300)]
         parts = [[c for c in codes if fd._in_shard("TW", c, i, 3)] for i in range(3)]
         self.assertEqual(sorted(sum(parts, [])), codes)  # 不重不漏
@@ -411,6 +414,94 @@ class TestPublishBaseCache(unittest.TestCase):
             self.assertEqual(leases, ["--force-with-lease=data:head-1",
                                       "--force-with-lease=data:base-fetched"])
             self.assertEqual(fd.PUB["base"], "head-2")
+
+
+class TestShardGuards(unittest.TestCase):
+    """止血：非 session 不分片、美股 session 分片、接力只 shard 0（全 mock、不連網）。"""
+
+    def setUp(self):
+        self.old_out = fd.OUT
+        fd.OUT = tempfile.mkdtemp()
+        fd.WRITTEN.clear()
+
+    def tearDown(self):
+        fd.OUT = self.old_out
+        fd.WRITTEN.clear()
+
+    def test_non_session_skip_only_nonzero_shard(self):
+        with mock.patch.dict(os.environ, {"SHARD_INDEX": "2", "SHARD_COUNT": "3"}, clear=True):
+            for mode in ("daily", "universe", "live", "history", "symbols", "markets"):
+                self.assertTrue(fd._non_session_skip(mode), mode)
+            self.assertFalse(fd._non_session_skip("session"))  # session 本來就要分片
+        with mock.patch.dict(os.environ, {"SHARD_INDEX": "0", "SHARD_COUNT": "3"}, clear=True):
+            self.assertFalse(fd._non_session_skip("daily"))     # shard 0 完整執行
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(fd._non_session_skip("daily"))     # 未分片行為不變
+
+    def test_main_non_session_nonzero_shard_does_nothing(self):
+        env = {"SHARD_INDEX": "1", "SHARD_COUNT": "3", "PUB_REMOTE": "x"}
+        fd.WRITTEN.append("universe.json")  # 即使有待發佈檔案也不能 publish
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(fd, "daily") as daily, \
+                mock.patch.object(fd, "sync_watchlist") as sync, \
+                mock.patch.object(fd, "publish") as publish:
+            self.assertEqual(fd.main(["daily"]), 0)
+        daily.assert_not_called()
+        sync.assert_not_called()
+        publish.assert_not_called()
+
+    def test_main_non_session_shard0_runs_unsharded_and_publishes(self):
+        env = {"SHARD_INDEX": "0", "SHARD_COUNT": "3", "PUB_REMOTE": "x"}
+        seen = {}
+
+        def fake_daily():
+            seen["shard"] = fd._shard()  # 非 session：忽略 SHARD_COUNT，抓完整名單寫 live.json
+            fd.WRITTEN.append("history.json")
+
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(fd, "daily", fake_daily), \
+                mock.patch.object(fd, "sync_watchlist") as sync, \
+                mock.patch.object(fd, "publish") as publish:
+            self.assertEqual(fd.main(["daily"]), 0)
+        sync.assert_called_once()
+        self.assertEqual(seen["shard"], (0, 1, "live.json"))
+        publish.assert_called_once_with("history.json")  # lease 發佈照常
+
+    def test_us_session_shard_filters_curated_and_extra(self):
+        curated = [("US", f"SYM{i:03d}", f"s{i}") for i in range(90)]
+        extra = [("US", f"EXT{i:03d}", f"e{i}") for i in range(60)]
+        picks = {}
+        for shard in range(3):
+            env = {"SHARD_INDEX": str(shard), "SHARD_COUNT": "3"}
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(fd, "_IN_SESSION", True), \
+                    mock.patch.object(fd, "symbols", lambda: curated), \
+                    mock.patch.object(fd, "extra_symbols", lambda: extra), \
+                    mock.patch.object(fd, "fetch", lambda period, pick=None: picks.__setitem__(shard, list(pick)) or {}), \
+                    mock.patch.object(fd, "write", lambda *a, **k: None):
+                fd.live("US")
+        all_codes = [c for _, c, _ in curated + extra]
+        picked = [[c for _, c, _ in picks[i]] for i in range(3)]
+        self.assertEqual(sorted(sum(picked, [])), sorted(all_codes))  # 精選＋extra 不重不漏
+        for i, part in enumerate(picked):
+            self.assertTrue(0 < len(part) < len(all_codes))            # 每片只抓自己那份，不是全部
+            self.assertTrue(all(fd._in_shard("US", c, i, 3) for c in part))
+
+    def test_relay_only_shard0_dispatches(self):
+        for shard, expected in ((0, "again=true"), (1, "again=false"), (2, "again=false")):
+            out_file = os.path.join(fd.OUT, f"github_output_{shard}")
+            env = {"SHARD_INDEX": str(shard), "SHARD_COUNT": "3", "GITHUB_OUTPUT": out_file}
+            with mock.patch.dict(os.environ, env, clear=True):
+                fd._out(True)  # session 超時、盤還沒收
+            with open(out_file, encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), expected, f"shard {shard}")
+        # 未分片（單 session）接力行為不變；休市結束不接力。
+        out_file = os.path.join(fd.OUT, "github_output_single")
+        with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": out_file}, clear=True):
+            fd._out(True)
+            fd._out(False)
+        with open(out_file, encoding="utf-8") as f:
+            self.assertEqual(f.read().splitlines(), ["again=true", "again=false"])
 
 
 if __name__ == "__main__":
