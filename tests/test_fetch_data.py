@@ -5,10 +5,12 @@ pandas/yfinance 以 stub 取代，讓 CI 不需安裝套件即可跑：
 import datetime as dt
 import json
 import os
+import re
 import sys
 import tempfile
 import time
 import types
+import urllib.parse
 import unittest
 from unittest import mock
 
@@ -119,6 +121,145 @@ class TestWritePrune(unittest.TestCase):
         self.assertEqual([n["t"] for n in saved["TW2330"]], ["new"])
         self.assertNotIn("TW9999", saved)
         self.assertIn("news.json", fd.WRITTEN)
+
+
+class TestLiveFrequency(unittest.TestCase):
+    def setUp(self):
+        self.old_mis = dict(fd._MIS)
+        fd._MIS.update({"bad": 0, "tick": 1, "cookie": False, "extra_cursor": 0})
+
+    def tearDown(self):
+        fd._MIS.clear(); fd._MIS.update(self.old_mis)
+
+    def _fake_mis(self, calls, empty_first=False, fail=False):
+        state = {"n": 0}
+        def fake_get(op, url):
+            state["n"] += 1
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["ex_ch"][0]
+            codes = [x.split("_", 1)[1].split(".", 1)[0] for x in q.split("|")]
+            calls.append(codes)
+            if fail:
+                raise OSError("blocked")
+            if empty_first and state["n"] == 1:
+                return {"msgArray": [], "rtmessage": "throttled"}
+            return {"msgArray": [{"c": c, "z": "10", "o": "9", "h": "11", "l": "8",
+                                  "y": "9.5", "v": "123", "d": "20261221"} for c in codes]}
+        return fake_get
+
+    def test_mis_priority_first_and_extra_rotates(self):
+        calls = []
+        codes = ["9001", "9002", "9003", "9004", "9005", "9006", "2330"]
+        with mock.patch.object(fd, "tw_kinds", lambda: {c: "L" for c in codes}), \
+                mock.patch.object(fd, "_mis_get", self._fake_mis(calls)), \
+                mock.patch.object(fd.time, "sleep", lambda s: None):
+            out = fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2, priority=["2330"], workers=1)
+            self.assertEqual(calls, [["2330"], ["9001", "9002"], ["9003", "9004"], ["9005", "9006"]])
+            self.assertEqual(out["2330"]["p"], 10)
+            calls.clear()
+            fd.mis_quotes(codes, "2026-12-21 10:20:30", chunk=2, priority=["2330"], workers=1)
+            # 精選仍第一；extra 起點往後移一批，上一輪尾段不再永遠排最後。
+            self.assertEqual(calls, [["2330"], ["9003", "9004"], ["9005", "9006"], ["9001", "9002"]])
+
+    def test_mis_empty_batch_retries_once(self):
+        calls = []
+        with mock.patch.object(fd, "tw_kinds", lambda: {"2330": "L"}), \
+                mock.patch.object(fd, "_mis_get", self._fake_mis(calls, empty_first=True)), \
+                mock.patch.object(fd.time, "sleep", lambda s: None):
+            out = fd.mis_quotes(["2330"], "2026-12-21 10:20:00", priority=["2330"], workers=1)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("2330", out)
+
+    def test_mis_all_fail_raises_and_stops_early(self):
+        calls = []
+        codes = [str(9000 + i) for i in range(8)]
+        with mock.patch.object(fd, "tw_kinds", lambda: {c: "L" for c in codes}), \
+                mock.patch.object(fd, "_mis_get", self._fake_mis(calls, fail=True)), \
+                mock.patch.object(fd.time, "sleep", lambda s: None):
+            with self.assertRaises(RuntimeError):
+                fd.mis_quotes(codes, "2026-12-21 10:20:00", chunk=2, workers=1)
+        self.assertEqual(len(calls), 2)  # 前兩批都失敗就停，不把剩餘批次全打一遍
+
+    def test_live_interval_default_and_cap(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(fd._live_interval(), 30)
+        with mock.patch.dict(os.environ, {"LIVE_INTERVAL": "60"}):
+            self.assertEqual(fd._live_interval(), 30)  # 既有 workflow 的 60 被上限擋住，不需改 workflow
+        with mock.patch.dict(os.environ, {"LIVE_INTERVAL": "15"}):
+            self.assertEqual(fd._live_interval(), 15)
+        with mock.patch.dict(os.environ, {"LIVE_INTERVAL": "bad"}):
+            self.assertEqual(fd._live_interval(), 30)
+
+    def test_write_updated_has_seconds_and_age_reads_both(self):
+        tmp = tempfile.mkdtemp(); old_out = fd.OUT; fd.OUT = tmp
+        try:
+            fd.write("live.json", {"TW2330": {"p": 1}}, merge=False)
+            with open(os.path.join(tmp, "live.json"), encoding="utf-8") as f:
+                updated = json.load(f)["updated"]
+            self.assertRegex(updated, r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+            self.assertLess(fd._age_min("live.json"), 1)
+            old = (dt.datetime.now(fd.TZ) - dt.timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M")
+            with open(os.path.join(tmp, "live.json"), "w", encoding="utf-8") as f:
+                json.dump({"updated": old, "data": {}}, f)
+            self.assertGreater(fd._age_min("live.json"), 1)
+        finally:
+            fd.OUT = old_out
+
+    def test_frontend_poll_and_cache_bucket(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn("getJSON('live.json',5e3)", html)
+        self.assertIn("10 個 tick × 1 秒 = 10 秒", html)
+        self.assertIn("x.ft<UT", html)
+
+
+class TestPublishBaseCache(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.out = os.path.join(self.tmp, "out"); self.pub = os.path.join(self.tmp, "pub")
+        os.makedirs(self.out); os.makedirs(self.pub)
+        with open(os.path.join(self.out, "live.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        self.old_out, self.old_pub = fd.OUT, dict(fd.PUB)
+        fd.OUT = self.out
+        fd.PUB.clear(); fd.PUB.update({"dir": self.pub, "base": "base-old"})
+
+    def tearDown(self):
+        fd.OUT = self.old_out
+        fd.PUB.clear(); fd.PUB.update(self.old_pub)
+
+    def test_publish_reuses_base_and_refetches_only_after_lease_failure(self):
+        calls, heads, pushes = [], iter(["head-1", "head-2"]), iter([0, 1, 0])
+
+        class Res:
+            def __init__(self, rc=0, stdout=""):
+                self.returncode, self.stdout = rc, stdout
+
+        def fake_git(d, *a, check=True):
+            calls.append(a)
+            if a[:2] == ("rev-parse", "FETCH_HEAD"):
+                return Res(stdout="base-fetched\n")
+            if a[:2] == ("rev-parse", "HEAD"):
+                return Res(stdout=next(heads) + "\n")
+            if a[0] == "diff":
+                return Res(rc=1)
+            if a[0] == "push":
+                return Res(rc=next(pushes))
+            return Res()
+
+        with mock.patch.object(fd, "_git", fake_git), \
+                mock.patch.object(fd.time, "sleep", lambda s: None):
+            fd.publish()
+            self.assertNotIn("fetch", [a[0] for a in calls])  # 快取 base：不 fetch
+            self.assertIn("--force-with-lease=data:base-old", calls[-2])
+            self.assertEqual(fd.PUB["base"], "head-1")
+
+            calls.clear()
+            fd.publish()  # 第一次 push lease 失敗 → 清快取、fetch、再以 fetched base 重試
+            self.assertEqual([a[0] for a in calls].count("fetch"), 1)
+            leases = [x for a in calls for x in a if x.startswith("--force-with-lease=")]
+            self.assertEqual(leases, ["--force-with-lease=data:head-1",
+                                      "--force-with-lease=data:base-fetched"])
+            self.assertEqual(fd.PUB["base"], "head-2")
 
 
 if __name__ == "__main__":

@@ -384,7 +384,7 @@ async function loadHistory(){try{const h=await getJSON('history.json');let n=0;
  HU=h.updated||'';updateDataBanner();$('note').innerHTML='資料來源：Yahoo Finance，由 GitHub Actions 定時抓取（可能有延遲）。K 線更新：'+esc(h.updated)+'。'}
  catch(e){console.warn('無法載入 history.json，維持示範資料',e)}finally{LOAD_DONE=true;updateDataBanner()}}
 let LIVE_UPDATED='';
-async function loadQuotes(quiet){try{const q=await getJSON('live.json',15e3);if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);updateDataBanner();
+async function loadQuotes(quiet){try{const q=await getJSON('live.json',5e3);if(!quiet)stamp('GitHub Actions／Yahoo',q.updated);updateDataBanner();
  if(q.updated===LIVE_UPDATED)return false;  // 資料沒變：不重套用、不重繪
  LIVE_UPDATED=q.updated;
  for(const k in q.data){const t=tsOf(q.data[k].ft);if(t){if(t>=(ST[k]||0))QD[k]=q.data[k].t;ST[k]=Math.max(ST[k]||0,t)}
@@ -392,10 +392,10 @@ async function loadQuotes(quiet){try{const q=await getJSON('live.json',15e3);if(
  applyQ(q);DATA_VER++;return true}catch(e){console.warn('live.json 載入失敗',e);return false}}
 function demoTick(){all().forEach(s=>{const l=s.k[s.k.length-1];if(Math.random()<.5){l.c*=1+(Math.random()-.5)*.004;l.h=Math.max(l.h,l.c);l.l=Math.min(l.l,l.c);l.v*=1+Math.random()*.003}})}
 setInterval(async()=>{if(!liveOn||document.hidden)return;tk++;
- if(real){if(tk%POLL_TICKS)return;  // 每 30 秒查一次 live.json
-  if(!isTrading('TW')&&!isTrading('US')&&tk%(POLL_TICKS*10))return;  // 休市/假日降為約 5 分鐘一次
+ if(real){if(tk%POLL_TICKS)return;  // 每 10 秒查一次 live.json
+  if(!isTrading('TW')&&!isTrading('US')&&tk%(POLL_TICKS*30))return;  // 休市/假日降為約 5 分鐘一次
   if(await loadQuotes()){recalc();if($('ov').style.display!='block')render();else if(cur&&cur[2]==0)detail(cur[0],cur[1],0)}}
- else if(LOAD_DONE){demoTick();DATA_VER++;recalc();if($('ov').style.display!='block')render()}},3000);
+ else if(LOAD_DONE&&tk%3==0){demoTick();DATA_VER++;recalc();if($('ov').style.display!='block')render()}},1000);
 const MAP={'半導體業':'電子','電腦及週邊':'電子','光電業':'電子','通信網路':'電子','電子零組件':'電子','電子通路':'電子','資訊服務':'電子','其他電子':'電子','數位雲端':'電子','生技醫療':'生技醫療','航運業':'運輸','觀光餐旅':'百貨零售','貿易百貨':'百貨零售','居家生活':'百貨零售','電子商務':'百貨零售','運動休閒':'百貨零售','金融保險':'金融','建材營造':'營建','綠能環保':'綠能環保','ETF':'ETF','興櫃':'興櫃'};
 const USMAP={'Information Technology':'科技','Health Care':'生技醫療','Financials':'金融','Industrials':'工業運輸','Consumer Discretionary':'零售百貨','Consumer Staples':'零售百貨','Energy':'能源','Utilities':'公用事業','Materials':'原物料','Real Estate':'不動產','Communication Services':'通訊媒體','ETF':'ETF'};
 function snapDetail(s){const l=s.k[1],us=s.m=='US';
@@ -460,7 +460,7 @@ async function loadUniverse(){try{const u=await getJSON('universe.json');UT=u.up
  buildSnaps()
  }catch(e){console.warn('universe.json 載入失敗，只顯示精選名單',e)}}
 let LAST={src:'',t:''};
-const POLL_TICKS=10;  // live.json 輪詢間隔：10 個 tick × 3 秒 = 30 秒
+const POLL_TICKS=10;  // live.json 輪詢間隔：10 個 tick × 1 秒 = 10 秒（cache bucket 5 秒，配合後端約 30 秒發佈）
 // 美股假日/提早收盤規則（與 fetch_data.py 同邏輯）；台股假日不硬編，改用資料日期判斷（isTrading）
 const nthWd=(y,m,wd,n)=>{const d=new Date(Date.UTC(y,m-1,1));d.setUTCDate(1+(wd-d.getUTCDay()+7)%7+7*(n-1));return d};
 const lastWd=(y,m,wd)=>{const d=new Date(Date.UTC(y,m,0));d.setUTCDate(d.getUTCDate()-(d.getUTCDay()-wd+7)%7);return d};
@@ -540,7 +540,7 @@ function updateDataBanner(){
 }
 setInterval(updateDataBanner,3600e3); // 頁面開很久時，每小時重新檢查一次
 let UT='';
-function applyQ(q){for(const key in q.data){const s=S[key],x=q.data[key];if(!s)continue;if(s.snap&&UT&&x.ft&&x.ft.slice(0,16)<UT)continue;
+function applyQ(q){for(const key in q.data){const s=S[key],x=q.data[key];if(!s)continue;if(s.snap&&UT&&x.ft&&x.ft<UT)continue;  // ft 與 updated 皆含秒，直接比完整時間（舊分鐘精度 updated 也相容）
    if(s.snap){const l=s.k[1];if(x.pc){const b=s.k[0];b.o=b.h=b.l=b.c=x.pc}l.o=x.o;l.c=x.p;l.h=x.h;l.l=x.l;l.v=x.v;s._sourceMeta={quote:'Yahoo Finance',fetched:q.updated||'',compare:x.comparison||null};continue}
    if(x.comparison)s._sourceMeta={quote:'Yahoo Finance',fetched:q.updated||'',compare:x.comparison};
    const l=s.k[s.k.length-1];
