@@ -1,3 +1,8 @@
+# stock 加固版 markets-data：整份複製到 stock repo 的 .github/workflows/markets-data.yml 覆蓋舊版後 commit。
+# 加固內容：actions 釘完整 commit SHA（註解標版本）、兩個 checkout 都 persist-credentials: false。
+# permissions 維持 contents: write（唯一權限）：fetch_data.py markets 要把 markets.json 推到 data 分支，
+# 發佈時用 env 的 GH_TOKEN 明確組 remote URL，不靠 checkout 存下的憑證，所以 persist-credentials: false 不影響發佈。
+# 排程、concurrency、timeout、步驟邏輯與舊版相同，未改。
 name: markets-data
 on:
   schedule:
@@ -13,15 +18,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: 取得既有的 data 分支（第一次執行時不存在，會略過）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         continue-on-error: true
         with:
           ref: data
           path: pub
+          persist-credentials: false
       - run: mkdir -p pub
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
