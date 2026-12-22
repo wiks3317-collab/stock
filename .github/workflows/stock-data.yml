@@ -18,9 +18,13 @@ on:
     inputs:
       mode:
         description: "session（盤中常駐）/ live（單次即時）/ history / daily / universe / symbols（只更新台股名單）"
+        type: choice
+        options: [daily, session, live, history, universe, symbols, markets, chips, calendar]
         default: "daily"
       market:
         description: "mode=session 時使用：TW 或 US"
+        type: choice
+        options: [TW, US]
         default: "TW"
 permissions:
   contents: write
@@ -39,15 +43,20 @@ jobs:
     timeout-minutes: 355
     steps:
       - name: 決定模式（休市就直接跳過，不花時間安裝套件）
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_MARKET: ${{ inputs.market }}
         run: |
-          S="${{ github.event.schedule }}"; MK="${{ inputs.market }}"; SKIP=0
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then M="${{ inputs.mode }}"
+          S="$EVENT_SCHEDULE"; MK="$INPUT_MARKET"; SKIP=0
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then M="$INPUT_MODE"
           elif [ "$S" = "30 0 * * 1-5" ]; then M=symbols
           elif [ "$S" = "30 7 * * 1-5" ]; then M=universe
           elif [ "$S" = "30 10 * * 1-5" ] || [ "$S" = "30 22 * * 1-5" ]; then M=daily
           else M=session; fi
           if [ "$M" = "session" ]; then
-            if [ "${{ github.event_name }}" = "schedule" ]; then   # 排程觸發時沒有 market 輸入：UTC 8 點以前當台股時段、之後當美股時段
+            if [ "$EVENT_NAME" = "schedule" ]; then   # 排程觸發時沒有 market 輸入：UTC 8 點以前當台股時段、之後當美股時段
               if [ "$(date -u +%H)" -lt 8 ]; then MK=TW; else MK=US; fi
             fi
             case "$MK" in
@@ -87,7 +96,7 @@ jobs:
           TW_TOP: "20"   # live.json 涵蓋的額外名單：台股每個產業前 20 檔（畫面每區只顯示前 10，多留餘裕）
           US_TOP: "10"   # 美股每個 GICS 子產業前 10 檔（等於幾乎涵蓋 S&P500 + Nasdaq100）
           LIVE_INTERVAL: "60"     # session：每幾秒抓一輪（實際間隔不會短於「抓一輪所需的時間」）
-          FUGLE_API_KEY: ${{ matrix.shard == 0 && secrets.FUGLE_API_KEY || '' }}
+          FUGLE_API_KEY: ${{ secrets.FUGLE_API_KEY }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: "3"
           SESSION_MAX_MIN: "335"  # session：單次最長分鐘數（GitHub 單一 job 上限 6 小時），超過會接力
