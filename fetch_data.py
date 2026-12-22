@@ -377,8 +377,11 @@ def fugle_quotes(codes, ft, priority=()):
     now = time.time()
     if now < _FUGLE["disabled_until"]:
         return {}
-    per_min = _fugle_env_int("FUGLE_PER_MIN", 55, 1, 2000)
-    per_round = _fugle_env_int("FUGLE_PER_ROUND", 40, 1, 2000)
+    # 分片時額度是帳號共用的：未明確設定 FUGLE_PER_MIN/ROUND 時，依 SHARD_COUNT 自動均分總額度，
+    # 三片同時用 Fugle 也不會超過免費方案 60 次/分鐘（明確設定環境變數則以設定為準，付費方案可調高）。
+    shards = _fugle_env_int("SHARD_COUNT", 1, 1, 8)
+    per_min = _fugle_env_int("FUGLE_PER_MIN", max(1, 55 // shards), 1, 2000)
+    per_round = _fugle_env_int("FUGLE_PER_ROUND", max(1, 40 // shards), 1, 2000)
     _FUGLE["calls"] = [t for t in _FUGLE["calls"] if now - t < 60]
     budget = min(per_round, per_min - len(_FUGLE["calls"]))
     if budget <= 0:

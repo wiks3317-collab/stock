@@ -63,7 +63,7 @@
 
 接力（session 超過 6 小時上限、盤還沒收）只由 shard 0 觸發：程式只有 shard 0 會輸出 `again=true`，workflow 的 `gh workflow run` 一次啟動完整的 3 分片 matrix；shard 1/2 超時直接結束、等接力啟動的新 matrix 補上自己的分片，不會變成 3×3＝9 個 job。
 
-第二路來源：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。workflow 只把 `FUGLE_API_KEY` 傳給 shard 0（免費額度是同一把金鑰共用，3 個分片同時打會超額），所以覆蓋不對稱：只有 shard 0 負責的那 1/3 名單能在 MIS 之後用 Fugle 補缺口（精選缺口優先、其他名單輪替，每輪預設最多 40 檔、滾動一分鐘最多 55 次自我節流，兩路不重複抓）；shard 1/2 的 2/3 名單只靠 MIS（MIS 取得精選不到一半時才有 Yahoo 備援），MIS 被節流時這兩片的更新可能比 shard 0 慢，這是預期現象、不是故障。金鑰只放在 GitHub Secrets（Settings → Secrets and variables → Actions 的 `FUGLE_API_KEY`），不要寫進程式或 repo；沒有設定金鑰時 Fugle 完全不啟用。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限，若要讓 3 個分片都用 Fugle，需先確認方案額度夠 3 路共用。
+第二路來源：[Fugle 富果行情 API](https://developer.fugle.tw/pricing) 免費基本方案日內行情 60 次/分鐘（一檔一次）。Fugle 額度是同一把金鑰共用，程式會依 `SHARD_COUNT` 自動均分（3 分片時每片每分鐘約 18 次、每輪約 13 檔），所以 workflow 可以把 `FUGLE_API_KEY` 傳給全部 shard，三片都能在 MIS 之後用 Fugle 補缺口且不超額；明確設定 `FUGLE_PER_MIN`／`FUGLE_PER_ROUND` 時以設定為準（付費方案調高時記得三片合計不要超過方案額度）。金鑰只放在 GitHub Secrets（Settings → Secrets and variables → Actions 的 `FUGLE_API_KEY`），不要寫進程式或 repo；沒有設定金鑰時 Fugle 完全不啟用。付費方案額度較高時可用 `FUGLE_PER_ROUND`／`FUGLE_PER_MIN` 環境變數調高上限，若要讓 3 個分片都用 Fugle，需先確認方案額度夠 3 路共用。
 
 > ⚠️ **請手動取消舊的單 session（若還在跑）**：分片上線前啟動的舊 session 沒有分片編號、寫的是 `live.json`，concurrency 群組也與新分片不同，不會被新 session 自動取代。若 Actions 裡還有舊單 session 在跑，請手動取消它，避免與 3 分片同時抓取加重 MIS 節流、並覆蓋 `live.json`；之後的 session 由排程與接力以 3 分片啟動即可。
 
