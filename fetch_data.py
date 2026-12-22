@@ -9,7 +9,7 @@
   universe：只更新全市場名單與當日行情（台股上市/上櫃/興櫃/ETF、美股 S&P500+Nasdaq100+ETF）
   symbols ：開盤前只更新「台股名單」（美股名單沿用上次），並把 watchlist.json 同步到 data 分支
 精選名單讀 watchlist.json（沒有的話才讀 index.html 內建的 RAW 區塊）；輸出資料夾由環境變數 OUT_DIR 指定（預設 data）。"""
-import csv, datetime as dt, email.utils, io, json, os, re, sys, time
+import csv, random, datetime as dt, email.utils, io, json, os, re, sys, time
 import shutil, subprocess, tempfile, http.cookiejar
 import urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
@@ -916,7 +916,7 @@ def fx_derive(got, cur):
     t = got.get("USDTWD=X"); q = got.get(f"USD{cur}=X" if cur in USDBASE else f"{cur}USD=X")
     if t is None or q is None:
         return None
-    j = t.join(q, lsuffix="_t", rsuffix="_q", how="inner")
+    j = t.join(q, suffixes=("_t", "_q"), how="inner")
     if len(j) < 2:
         return None
     f = (lambda a, b: a / b) if cur in USDBASE else (lambda a, b: a * b)
@@ -1254,7 +1254,7 @@ def publish(*names):
                   ("config", "user.name", "stock-bot"), ("config", "user.email", "stock-bot@users.noreply.github.com")):
             _git(d, *a)
     msg = "data live " + dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for _ in range(3):
+    for attempt in range(8):
         base = PUB.get("base")
         if base:
             if _git(d, "checkout", "-q", "-f", "-B", "data", base, check=False).returncode:
@@ -1276,8 +1276,8 @@ def publish(*names):
             PUB["base"] = _git(d, "rev-parse", "HEAD").stdout.strip()  # 下一輪直接用，不必 fetch
             return
         PUB.pop("base", None)  # 被別的流程搶先更新了 data 分支：下一圈重新 fetch 再來
-        time.sleep(2)
-    raise RuntimeError("push 失敗：data 分支被同時更新，重試 3 次仍失敗")
+        time.sleep(1 + attempt + random.random() * 3)  # 隨機退避，避免多分片同步重試再撞車
+    raise RuntimeError("push 失敗：data 分支被同時更新，重試 8 次仍失敗")
 
 def _out(again):
     # 接力只由 shard 0 觸發 workflow 的 gh workflow run（一次啟動完整 3 分片 matrix）；
