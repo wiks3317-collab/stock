@@ -377,7 +377,7 @@ async function loadExtras(){let ok=0;
  try{const d=await getJSON('news.json');NEWS=d.data;NEWS_AT=d.updated;ok++}catch(e){console.warn('news.json',e)}
  if(ok)$('note').innerHTML+='公司資訊、除息資料來自 Yahoo Finance；新聞由 Google 新聞 + Yahoo Finance RSS 交叉整理。';
  if($('ov').style.display=='block'&&cur)detail(cur[0],cur[1],cur[2])}
-async function getJSON(f,res=6e4){const r=await fetch(DATA_URL+f+'?t='+Math.floor(Date.now()/res));if(!r.ok)throw new Error(f+' '+r.status);return r.json()}
+async function getJSON(f,res=6e4){const r=await fetch(DATA_URL+f+'?t='+Math.floor(Date.now()/res),{cache:'no-store'});if(!r.ok)throw new Error(f+' '+r.status);return r.json()}
 async function loadHistory(){try{const h=await getJSON('history.json');let n=0;
  for(const key in h.data){const s=S[key],a=h.data[key];if(!s||!a.length)continue;HIST.add(key);s.k=a.map(x=>({t:x[0],o:x[1],h:x[2],l:x[3],c:x[4],v:x[5]}));noteDataDate(s.m,a[a.length-1][0]);n++}
  real=n>0;DATA_VER++;recalc();render();
@@ -607,6 +607,11 @@ async function loadMarkets(){try{const d=await getJSON('markets.json',6e4);MD=d.
   if(FIN[mkt]){if(ind=='換算器'&&$('cvt')){SIG=mkt+ind+q+MU;cvtCalc()}else render()}}
  catch(e){console.warn('markets.json 載入失敗',e);if(FIN[mkt]&&!MD)$('main').innerHTML='<p class="empty">金融行情暫時無法載入：markets-data 工作流程可能還沒執行過，請到 GitHub Actions 手動執行一次。</p>'}}
 setInterval(()=>{if(!document.hidden&&liveOn&&FIN[mkt])loadMarkets()},6e4);
+// 回到前景/視窗聚焦時立即刷新，不必手動重新整理
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&liveOn)refreshAll()});
+window.addEventListener('focus',()=>{if(liveOn)refreshAll()});
+let REFRESHING=false;
+async function refreshAll(){if(REFRESHING)return;REFRESHING=true;try{if(await loadQuotes()){recalc();if($('ov').style.display!='block')render()}if(FIN[mkt])await loadMarkets();if(mkt=='CAL')await loadCal()}finally{REFRESHING=false}}
 // ───────── 三大法人、行事曆（資料來自 data 分支的 chips.json、calendar.json） ─────────
 let CHD=null,CHU='',CHLOAD=0,CHK='A',CHETF=false,CD=null,CU='',ECO={imp:'M',c:''};
 const CT=['經濟數據','除權息','財報'],TZ_='Asia/Taipei',tdy=()=>new Date().toLocaleDateString('sv',{timeZone:TZ_});
