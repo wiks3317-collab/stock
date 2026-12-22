@@ -1276,7 +1276,7 @@ def publish(*names):
         if push.returncode == 0:
             PUB["base"] = _git(d, "rev-parse", "HEAD").stdout.strip()  # 下一輪直接用，不必 fetch
             return
-        err = (push.stderr or push.stdout or "").strip()
+        err = (getattr(push, "stderr", "") or getattr(push, "stdout", "") or "").strip()
         tok = os.environ.get("GH_TOKEN", "\0")
         print(f"publish push 失敗（第 {attempt + 1} 次）：{err[:300].replace(tok, '***')}")
         if "protected" in err or "GH013" in err or "ruleset" in err.lower():
