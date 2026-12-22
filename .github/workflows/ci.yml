@@ -1,3 +1,7 @@
+# stock 加固版 CI：整份複製到 stock repo 的 .github/workflows/ci.yml 覆蓋舊版後 commit。
+# 加固內容：actions 釘完整 commit SHA（註解標版本）、checkout persist-credentials: false、
+# timeout、PR concurrency 取消舊 run。permissions 原本已是 contents: read，維持。
+# 檢查邏輯與舊版相同，未改。（stock-data.yml 不在此檔範圍。）
 name: ci
 
 # 只在 main 的 push / PR 執行；data 分支是排程產生的資料，不跑 CI
@@ -10,15 +14,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
@@ -47,10 +58,10 @@ jobs:
 
       - name: Python 語法檢查（fetch_data.py）
         run: python3 -m py_compile fetch_data.py
-        
+
       - name: Python 單元測試（tests/，不連網）
         run: python3 -m unittest discover -s tests -v
-        
+
       - name: 本地連結檢查 + 重複 id 檢查
         run: |
           python3 - << 'PY'
