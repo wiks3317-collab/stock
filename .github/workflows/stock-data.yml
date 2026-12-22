@@ -69,11 +69,11 @@ jobs:
             if [ "$W" -ge 6 ] || [ "$MIN" -lt $((A-10)) ] || [ "$MIN" -gt "$B" ]; then SKIP=1; echo "目前 $MK 休市（$TZN $HM），不需要啟動"; fi
           fi
           echo "MODE=$M" >> "$GITHUB_ENV"; echo "MARKET=$MK" >> "$GITHUB_ENV"; echo "SKIP=$SKIP" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.SKIP != '1'
       - name: 取得既有的 data 分支（第一次執行時不存在，會略過）
         if: env.SKIP != '1'
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         continue-on-error: true
         with:
           ref: data
