@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#13171a"/>
+  <rect width="1200" height="630" fill="#191919"/>
   <polyline points="80,500 300,420 480,460 700,300 900,340 1120,160" fill="none" stroke="#ec6a64" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline points="80,540 320,500 560,520 800,430 1120,360" fill="none" stroke="#5cc596" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
-  <text x="80" y="150" font-family="sans-serif" font-size="84" font-weight="700" fill="#e5e9ec">金融資訊儀表板</text>
-  <text x="82" y="225" font-family="sans-serif" font-size="40" fill="#8a949c">台股／美股／匯率／加密貨幣／行事曆</text>
+  <text x="80" y="150" font-family="'Noto Sans TC',sans-serif" font-size="84" font-weight="700" fill="#e8e6e3">金融資訊儀表板</text>
+  <text x="82" y="225" font-family="'Noto Sans TC',sans-serif" font-size="40" fill="#a3a29e">台股／美股／匯率／加密貨幣／行事曆</text>
 </svg>
