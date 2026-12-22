@@ -1272,9 +1272,15 @@ def publish(*names):
         if base and _git(d, "diff", "--cached", "--quiet", check=False).returncode == 0:
             return
         _git(d, "commit", "-q", *(["--amend"] if base else []), "-m", msg)
-        if _git(d, "push", "-q", f"--force-with-lease=data:{base}" if base else "--force", "origin", "data", check=False).returncode == 0:
+        push = _git(d, "push", f"--force-with-lease=data:{base}" if base else "--force", "origin", "data", check=False)
+        if push.returncode == 0:
             PUB["base"] = _git(d, "rev-parse", "HEAD").stdout.strip()  # 下一輪直接用，不必 fetch
             return
+        err = (push.stderr or push.stdout or "").strip()
+        tok = os.environ.get("GH_TOKEN", "\0")
+        print(f"publish push 失敗（第 {attempt + 1} 次）：{err[:300].replace(tok, '***')}")
+        if "protected" in err or "GH013" in err or "ruleset" in err.lower():
+            raise RuntimeError("push 被 branch protection/ruleset 擋下：請確認 ruleset 只套用 main，不要套用到 data 分支（發佈需要 force-with-lease）")
         PUB.pop("base", None)  # 被別的流程搶先更新了 data 分支：下一圈重新 fetch 再來
         time.sleep(1 + attempt + random.random() * 3)  # 隨機退避，避免多分片同步重試再撞車
     raise RuntimeError("push 失敗：data 分支被同時更新，重試 8 次仍失敗")
