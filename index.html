@@ -9,9 +9,11 @@
 <link rel="manifest" href="manifest.webmanifest?v=2">
 <link rel="apple-touch-icon" href="icon.svg?v=2">
 <meta name="theme-color" id="themeColor" content="#f6f5f4">
-<script>/* 主題 FOUC 防閃：CSS 套用前先讀 localStorage 設定 data-theme（與下方 applyTheme 共用 key） */
+<script>/* 主題/風格 FOUC 防閃：CSS 套用前先讀 localStorage 設定 data-theme + data-style（與下方 applyTheme/applyStyle 共用 key） */
 try{var _t=localStorage.getItem('tools-theme')||localStorage.getItem('stock-theme')||localStorage.getItem('diff-theme');
-if(_t&&_t!=='system'&&['light','dark','sepia','forest','ocean','dracula'].includes(_t))document.documentElement.dataset.theme=_t}catch(e){}</script>
+if(_t&&_t!=='system'&&['light','dark','sepia','forest','ocean','dracula'].includes(_t))document.documentElement.dataset.theme=_t;
+var _s=localStorage.getItem('stock-style');
+document.documentElement.dataset.style=['cute','tech','literary','industrial','minimal','retro'].includes(_s)?_s:'minimal'}catch(e){document.documentElement.dataset.style='minimal'}</script>
 <title>金融資訊儀表板</title>
 <meta name="description" content="一頁掌握台股、美股與全球市場：熱門排行、自選股、三大法人、K 線、匯率、加密貨幣與行事曆，資料由 GitHub Actions 自動更新。">
 <meta property="og:type" content="website">
@@ -33,7 +35,8 @@ if(_t&&_t!=='system'&&['light','dark','sepia','forest','ocean','dracula'].includ
  --primary:var(--ac);--on-primary:var(--prifg);--accent:var(--ac);--danger:var(--up);
  --font-body:var(--font);--font-heading:var(--font);
  --bds:color-mix(in srgb,var(--bd) 55%,var(--card)); /* hairline-soft：列分隔比外框更克制 */
- --radius-sm:6px;--radius-md:8px;--radius-lg:12px}
+ --pri:var(--ac);--shadow:0 1px 2px rgba(15,15,15,.04);--bdw:1px;
+ --radius-sm:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px}
 @media (prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#191919;--card:#202020;--tx:#e8e6e3;--mu:#a3a29e;--bd:#2e2e2e;--gut:#2c2c2c;--ac:#9d8cff;--up:#ec6a64;--dn:#5cc596;--prifg:#1a1730}}
 html[data-theme=light]{color-scheme:light;--bg:#f6f5f4;--card:#fff;--tx:#37352f;--mu:#5d5b54;--bd:#e5e3df;--gut:#f0eeec;--ac:#5645d4;--up:#c2453f;--dn:#3b8c6a;--prifg:#fff}
 html[data-theme=dark]{color-scheme:dark;--bg:#191919;--card:#202020;--tx:#e8e6e3;--mu:#a3a29e;--bd:#2e2e2e;--gut:#2c2c2c;--ac:#9d8cff;--up:#ec6a64;--dn:#5cc596;--prifg:#1a1730}
@@ -42,12 +45,49 @@ html[data-theme=forest]{color-scheme:light;--bg:#f2f5f0;--card:#fff;--tx:#2f3a33
 html[data-theme=ocean]{color-scheme:dark;--bg:#1a2733;--card:#212f3d;--tx:#e3ebf2;--mu:#9db2c3;--bd:#31465a;--gut:#27394a;--ac:#4db8dd;--up:#ff6b6b;--dn:#55d6a0;--prifg:#0b2531}
 html[data-theme=dracula]{color-scheme:dark;--bg:#21222c;--card:#282a36;--tx:#f8f8f2;--mu:#a0a4c0;--bd:#3d4055;--gut:#313342;--ac:#bd93f9;--up:#ff6e6e;--dn:#50fa7b;--prifg:#1e1f29}
 
+/* ───────── 6 風格切換（token 移植自 LifeHub assets/css/app.css，含品牌精修層） ─────────
+   data-style 與既有 data-theme 正交：風格決定調色盤/形狀/質感；主題色點決定明暗變體
+   （dark/ocean/dracula 或系統深色 → 各風格深色 token；light/sepia/forest → 淺色 token）。
+   --up/--dn 漲跌紅綠不隨風格改變，只隨主題明暗調整既有值。字體一律 Noto Sans TC，密度（padding/字級）不變。
+   預設 minimal = 現行 Notion 風（無粉）。 */
+html[data-style=cute]{color-scheme:light;--bg:#fff7f3;--card:#fff;--gut:#fff1f5;--tx:#59404f;--mu:#7d5f70;--bd:#f3d9e2;--ac:#c2255c;--pri:#c2255c;--prifg:#fff;--bdw:1.5px;--radius-sm:999px;--radius-md:999px;--radius-lg:20px;--radius-xl:26px;--shadow:0 2px 6px rgba(194,37,92,.07),0 12px 28px rgba(194,37,92,.10)}
+html[data-style=tech]{color-scheme:dark;--bg:#010102;--card:#0f1011;--gut:#141516;--tx:#f7f8f8;--mu:#9ba1ab;--bd:#23252a;--ac:#828fff;--pri:#5e6ad2;--prifg:#fff;--radius-sm:4px;--radius-md:6px;--radius-lg:8px;--radius-xl:10px;--shadow:0 0 0 1px rgba(255,255,255,.04),0 12px 32px rgba(0,0,0,.55)}
+html[data-style=literary]{color-scheme:light;--bg:#fbf9f4;--card:#fff;--gut:#f7f7f7;--tx:#222;--mu:#6a6a6a;--bd:#ddd;--ac:#c13515;--pri:#211922;--prifg:#fff;--radius-sm:999px;--radius-md:999px;--radius-lg:14px;--radius-xl:18px;--shadow:0 2px 8px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.05)}
+html[data-style=industrial]{color-scheme:light;--bg:#f0f0fa;--card:#fff;--gut:#f0f0fa;--tx:#000;--mu:#5a5a5f;--bd:#000;--ac:#000;--pri:#000;--prifg:#fff;--bdw:2.5px;--radius-sm:0;--radius-md:32px;--radius-lg:0;--radius-xl:0;--shadow:5px 5px 0 #000}
+html[data-style=minimal]{color-scheme:light;--bg:#f6f5f4;--card:#fff;--gut:#f0eeec;--tx:#37352f;--mu:#5d5b54;--bd:#e5e3df;--ac:#5645d4;--pri:#5645d4;--prifg:#fff;--radius-sm:6px;--radius-md:8px;--radius-lg:12px;--radius-xl:16px;--shadow:0 1px 2px rgba(15,15,15,.04)}
+html[data-style=retro]{color-scheme:light;--bg:#f2f0eb;--card:#fffdf8;--gut:#edebe9;--tx:#2e2a24;--mu:#6b6252;--bd:#c9bfa8;--ac:#006241;--pri:#006241;--prifg:#fff;--bdw:2px;--radius-sm:999px;--radius-md:12px;--radius-lg:18px;--radius-xl:22px;--shadow:4px 4px 0 rgba(0,98,65,.30)}
+/* 深色變體（主題色點選 dark/ocean/dracula 時） */
+html[data-style=cute]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){color-scheme:dark;--bg:#2b2430;--card:#372f3d;--gut:#3e3547;--tx:#f6e8ef;--mu:#c9aec0;--bd:#4d4056;--ac:#f28bb4;--pri:#c2255c;--prifg:#fff;--shadow:0 2px 6px rgba(0,0,0,.25),0 12px 28px rgba(0,0,0,.35)}
+html[data-style=tech]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){--bg:#000;--card:#0a0a0b;--gut:#101012;--bd:#1c1d21}
+html[data-style=literary]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){color-scheme:dark;--bg:#262622;--card:#2e2e2a;--gut:#33332e;--tx:#f6f6f3;--mu:#b8b8b0;--bd:#45453f;--ac:#ff8a70;--pri:#f6f6f3;--prifg:#211922;--shadow:0 2px 8px rgba(0,0,0,.35)}
+html[data-style=industrial]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){color-scheme:dark;--bg:#000;--card:#0a0a0a;--gut:#141416;--tx:#fff;--mu:#b8b8c0;--bd:#fff;--ac:#fff;--pri:#fff;--prifg:#000;--shadow:5px 5px 0 rgba(255,255,255,.85)}
+html[data-style=minimal]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){color-scheme:dark;--bg:#191919;--card:#202020;--gut:#2c2c2c;--tx:#e8e6e3;--mu:#a3a29e;--bd:#2e2e2e;--ac:#9d8cff;--pri:#9d8cff;--prifg:#1a1730}
+html[data-style=retro]:is([data-theme=dark],[data-theme=ocean],[data-theme=dracula]){color-scheme:dark;--bg:#1e2420;--card:#28302a;--gut:#313b33;--tx:#f2f0eb;--mu:#b8bfae;--bd:#4d5a4f;--ac:#8fd0ae;--pri:#8fd0ae;--prifg:#1e2420;--shadow:4px 4px 0 rgba(0,0,0,.5)}
+/* 系統深色（未選主題色點）→ 同深色變體；tech 本就全深色不需覆寫 */
+@media (prefers-color-scheme:dark){
+ html[data-style=cute]:not([data-theme]){color-scheme:dark;--bg:#2b2430;--card:#372f3d;--gut:#3e3547;--tx:#f6e8ef;--mu:#c9aec0;--bd:#4d4056;--ac:#f28bb4;--pri:#c2255c;--prifg:#fff}
+ html[data-style=literary]:not([data-theme]){color-scheme:dark;--bg:#262622;--card:#2e2e2a;--gut:#33332e;--tx:#f6f6f3;--mu:#b8b8b0;--bd:#45453f;--ac:#ff8a70;--pri:#f6f6f3;--prifg:#211922}
+ html[data-style=industrial]:not([data-theme]){color-scheme:dark;--bg:#000;--card:#0a0a0a;--gut:#141416;--tx:#fff;--mu:#b8b8c0;--bd:#fff;--ac:#fff;--pri:#fff;--prifg:#000;--shadow:5px 5px 0 rgba(255,255,255,.85)}
+ html[data-style=minimal]:not([data-theme]){color-scheme:dark;--bg:#191919;--card:#202020;--gut:#2c2c2c;--tx:#e8e6e3;--mu:#a3a29e;--bd:#2e2e2e;--ac:#9d8cff;--pri:#9d8cff;--prifg:#1a1730}
+ html[data-style=retro]:not([data-theme]){color-scheme:dark;--bg:#1e2420;--card:#28302a;--gut:#313b33;--tx:#f2f0eb;--mu:#b8bfae;--bd:#4d5a4f;--ac:#8fd0ae;--pri:#8fd0ae;--prifg:#1e2420}
+}
+/* 風格質感（只改背景紋理/字距/簽名裝飾，不改版面密度） */
+html[data-style=cute] body{background:radial-gradient(circle at 12% 0%,rgba(247,143,179,.16),transparent 34rem),radial-gradient(circle at 95% 8%,rgba(195,166,232,.15),transparent 30rem),radial-gradient(circle at 50% 110%,rgba(143,216,194,.13),transparent 34rem),var(--bg)}
+html[data-style=tech] body{background:linear-gradient(rgba(130,143,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(130,143,255,.045) 1px,transparent 1px),var(--bg);background-size:36px 36px}
+html[data-style=retro] body{background:radial-gradient(circle,rgba(203,162,88,.22) 2px,transparent 2.6px) 0 0/22px 22px,var(--bg)}
+html[data-style=tech] h1,html[data-style=tech] .sec h2{letter-spacing:-.02em}
+html[data-style=literary] .sec h2{letter-spacing:.08em}
+html[data-style=industrial] h1,html[data-style=industrial] .sec h2,html[data-style=industrial] th,html[data-style=industrial] .scroll .chip,html[data-style=industrial] .tabs .chip{letter-spacing:.1em;text-transform:uppercase}
+html[data-style=industrial] .sec{position:relative}
+html[data-style=industrial] .sec::before{content:"";position:absolute;top:0;left:0;right:0;height:7px;background:repeating-linear-gradient(45deg,var(--bd) 0 10px,#f59e0b 10px 20px)}
+html[data-style=industrial] .sec h2{padding-top:24px}
+
 /* ───────── 基礎 ───────── */
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased;transition:background-color .15s,color .15s}
 button,input,select{font:inherit;color:var(--tx)}
-select{border:1px solid var(--bd);background:var(--bg);border-radius:8px;padding:7px 12px}
+select{border:var(--bdw) solid var(--bd);background:var(--bg);border-radius:var(--radius-md);padding:7px 12px}
 .mu{color:var(--mu)}
 .tt th,.tt td{display:table-cell!important}
 button{cursor:pointer}
@@ -59,9 +99,9 @@ a:hover{text-decoration:underline;text-underline-offset:2px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* ───────── 按鈕（預設：安靜的細框小按鈕） ───────── */
-.chip{border:1px solid var(--bd);background:var(--card);padding:5px 12px;border-radius:var(--radius-md);white-space:nowrap;transition:background-color .15s,color .15s,border-color .15s}
+.chip{border:var(--bdw) solid var(--bd);background:var(--card);padding:5px 12px;border-radius:var(--radius-md);white-space:nowrap;transition:background-color .15s,color .15s,border-color .15s}
 .chip:hover{background:var(--gut)}
-.chip.on{background:var(--ac);border-color:var(--ac);color:var(--prifg)}
+.chip.on{background:var(--pri);border-color:var(--pri);color:var(--prifg)}
 
 /* ───────── 頂部列 ───────── */
 header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--card);border-bottom:1px solid var(--bd)}
@@ -71,7 +111,7 @@ h1{margin:0 8px 0 0;font-size:18px;font-weight:600;letter-spacing:-.01em}
 .seg{display:inline-flex;gap:2px;padding:3px;background:var(--gut);border-radius:10px}
 .seg .chip{border:0;background:none;color:var(--mu);padding:5px 16px;border-radius:7px}
 .seg .chip.on{background:var(--card);color:var(--tx);box-shadow:0 1px 2px rgba(15,15,15,.06)}
-input{flex:1 1 200px;max-width:340px;min-width:0;border:1px solid var(--bd);background:var(--bg);border-radius:8px;padding:7px 12px;transition:border-color .15s,background-color .15s}
+input{flex:1 1 200px;max-width:340px;min-width:0;border:var(--bdw) solid var(--bd);background:var(--bg);border-radius:var(--radius-md);padding:7px 12px;transition:border-color .15s,background-color .15s}
 input::placeholder{color:var(--mu)}
 input:focus{outline:none;border-color:var(--ac);background:var(--card);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 18%,transparent)}
 
@@ -81,6 +121,22 @@ input:focus{outline:none;border-color:var(--ac);background:var(--card);box-shado
 .theme-sw:hover{transform:scale(1.18)}
 .theme-sw.on{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--ac)}
 .theme-sw[data-t="light"]{background:#f6f5f4}.theme-sw[data-t="dark"]{background:#191919}.theme-sw[data-t="sepia"]{background:#f6f1e7}.theme-sw[data-t="forest"]{background:#2f855a}.theme-sw[data-t="ocean"]{background:#212f3d}.theme-sw[data-t="dracula"]{background:#bd93f9}.theme-sw[data-t="system"]{background:linear-gradient(135deg,#f6f5f4 50%,#191919 50%)}
+/* 風格調色盤（頂欄右上，移植 LifeHub style-switcher） */
+.style-switcher{position:relative;flex:none}
+.style-toggle-btn{width:32px;height:32px;padding:0;display:grid;place-items:center;border:var(--bdw) solid var(--bd);border-radius:var(--radius-md);background:var(--card);color:var(--ac)}
+.style-toggle-btn:hover{background:var(--gut)}
+.style-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:80;width:216px;padding:8px;background:var(--card);border:var(--bdw) solid var(--bd);border-radius:var(--radius-lg);box-shadow:0 18px 44px rgba(0,0,0,.18)}
+.style-menu[hidden]{display:none!important}
+.style-option{display:flex;align-items:center;gap:11px;width:100%;min-height:48px;padding:7px 10px;border:1.5px solid transparent;background:transparent;color:var(--tx);font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer;border-radius:var(--radius-md)}
+.style-option:hover{background:var(--gut)}
+.style-option[aria-checked=true]{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--card))}
+.style-swatch{flex:0 0 34px;width:34px;height:34px;display:grid;place-items:center;font-size:16px}
+.sw-cute{background:linear-gradient(140deg,#ffe3ee,#fff0d9);border-radius:42% 58% 55% 45%/48% 42% 58% 52%}
+.sw-tech{background:#010102;border:1px solid #5e6ad2;border-radius:6px;box-shadow:0 0 8px rgba(94,106,210,.7)}
+.sw-literary{background:#fbf9f4;border:1px solid #ddd;border-radius:14px}
+.sw-industrial{background:repeating-linear-gradient(45deg,#000 0 6px,#f59e0b 6px 12px);border:2px solid #000;border-radius:0}
+.sw-minimal{background:#f6f5f4;border:1px solid #e5e3df;border-radius:8px}
+.sw-retro{background:radial-gradient(circle,#cba258 2.2px,transparent 2.6px) 0 0/11px 11px,#f2f0eb;border:2px solid #006241;border-radius:12px}
 
 /* 分類頁籤（底線式） */
 .scroll,.tabs{gap:4px}
@@ -105,7 +161,7 @@ input:focus{outline:none;border-color:var(--ac);background:var(--card);box-shado
 
 /* ───────── 內容區 ───────── */
 main{max-width:1440px;margin:0 auto;padding:16px var(--pad) 64px}
-.sec{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius-lg);box-shadow:0 1px 2px rgba(15,15,15,.04);margin:0 0 20px;overflow:hidden;container-type:inline-size}
+.sec{background:var(--card);border:var(--bdw) solid var(--bd);border-radius:var(--radius-lg);box-shadow:var(--shadow);margin:0 0 20px;overflow:hidden;container-type:inline-size}
 .sec h2{margin:0;padding:18px 20px 12px;font-size:15px;font-weight:600}
 .sec h2 small{margin-left:8px;color:var(--mu);font-weight:400;font-size:12px}
 .industry-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:20px;align-items:start}
@@ -139,7 +195,7 @@ tr.r:hover{background:color-mix(in srgb,var(--tx) 5%,transparent)}
 
 /* ───────── 個股詳細頁 ───────── */
 #ov{position:fixed;inset:0;display:none;z-index:10;overflow:auto;overscroll-behavior:contain;background:rgba(15,15,15,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
-#md{background:var(--card);max-width:880px;margin:max(4vh,env(safe-area-inset-top,0px)) auto 4vh;padding:28px 32px 32px;border:1px solid var(--bd);border-radius:16px;box-shadow:0 16px 48px -8px rgba(15,15,15,.16)}
+#md{background:var(--card);max-width:880px;margin:max(4vh,env(safe-area-inset-top,0px)) auto 4vh;padding:28px 32px 32px;border:var(--bdw) solid var(--bd);border-radius:var(--radius-xl);box-shadow:0 16px 48px -8px rgba(15,15,15,.16)}
 .mh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .mt{font-size:18px;font-weight:600}
 .px{margin:12px 0 20px;font-size:36px;font-weight:600;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
@@ -192,7 +248,7 @@ tr.r:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
    <h1>金融資訊</h1>
    <div class="seg" role="group" aria-label="市場"><button class="chip on" id="mTW" aria-pressed="true">台股</button><button class="chip" id="mUS" aria-pressed="false">美股</button><button class="chip" id="mFX" aria-pressed="false">匯率</button><button class="chip" id="mCR" aria-pressed="false">加密貨幣</button><button class="chip" id="mGL" aria-pressed="false">全球市場</button><button class="chip" id="mCAL" aria-pressed="false">行事曆</button></div>
    <input id="q" type="search" placeholder="搜尋代號或名稱" aria-label="搜尋代號或名稱">
-   <div class="theme-box" aria-label="網頁顏色主題"><button class="theme-sw" data-theme-choice="system" data-t="system" title="跟隨系統" aria-label="跟隨系統"></button><button class="theme-sw" data-theme-choice="light" data-t="light" title="亮色" aria-label="亮色"></button><button class="theme-sw" data-theme-choice="dark" data-t="dark" title="暗色" aria-label="暗色"></button><button class="theme-sw" data-theme-choice="sepia" data-t="sepia" title="復古暖色" aria-label="復古暖色"></button><button class="theme-sw" data-theme-choice="forest" data-t="forest" title="森林綠" aria-label="森林綠"></button><button class="theme-sw" data-theme-choice="ocean" data-t="ocean" title="海洋藍" aria-label="海洋藍"></button><button class="theme-sw" data-theme-choice="dracula" data-t="dracula" title="Dracula" aria-label="Dracula"></button></div>
+   <div class="theme-box" aria-label="網頁顏色主題"><div class="style-switcher"><button id="styleToggle" class="style-toggle-btn" type="button" aria-label="切換風格" title="切換風格" aria-haspopup="true" aria-expanded="false" aria-controls="styleMenu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18c1.2 0 2-1 1.6-2.1-.3-.9.4-1.9 1.4-1.9H17a4.5 4.5 0 0 0 4.5-4.5C21.5 7.6 17.2 3 12 3z"/><circle cx="7.5" cy="10" r="1.6" fill="var(--card)"/><circle cx="11" cy="6.8" r="1.6" fill="var(--card)"/><circle cx="15.5" cy="9.5" r="1.6" fill="var(--card)"/></svg></button><div id="styleMenu" class="style-menu" role="menu" aria-label="風格選擇" hidden><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="cute"><span class="style-swatch sw-cute" aria-hidden="true">🎀</span>可愛風</button><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="tech"><span class="style-swatch sw-tech" aria-hidden="true">🛰️</span>科技風</button><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="literary"><span class="style-swatch sw-literary" aria-hidden="true">🌿</span>文青風</button><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="industrial"><span class="style-swatch sw-industrial" aria-hidden="true">🏭</span>工業風</button><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="minimal"><span class="style-swatch sw-minimal" aria-hidden="true">◻️</span>極簡風</button><button class="style-option" type="button" role="menuitemradio" aria-checked="false" data-style-option="retro"><span class="style-swatch sw-retro" aria-hidden="true">📻</span>復古風</button></div></div><button class="theme-sw" data-theme-choice="system" data-t="system" title="跟隨系統" aria-label="跟隨系統"></button><button class="theme-sw" data-theme-choice="light" data-t="light" title="亮色" aria-label="亮色"></button><button class="theme-sw" data-theme-choice="dark" data-t="dark" title="暗色" aria-label="暗色"></button><button class="theme-sw" data-theme-choice="sepia" data-t="sepia" title="復古暖色" aria-label="復古暖色"></button><button class="theme-sw" data-theme-choice="forest" data-t="forest" title="森林綠" aria-label="森林綠"></button><button class="theme-sw" data-theme-choice="ocean" data-t="ocean" title="海洋藍" aria-label="海洋藍"></button><button class="theme-sw" data-theme-choice="dracula" data-t="dracula" title="Dracula" aria-label="Dracula"></button></div>
   </div>
   <div class="scroll" id="inds" role="group" aria-label="分類"></div>
  </div>
@@ -328,15 +384,38 @@ function draw(s,range){const cv=document.querySelector('#md canvas.kchart');if(!
 // 主題：與 index.html 共用相同主題名稱與配色邏輯
 const THEME_KEY='tools-theme';
 const THEME_VALUES=['system','light','dark','sepia','forest','ocean','dracula'];
+function syncThemeColor(){const tc=$('themeColor');if(!tc)return;
+ const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();if(bg)tc.content=bg}
 function applyTheme(v){
  if(!THEME_VALUES.includes(v))v='system';
- document.documentElement.dataset.theme=v==='system'?'':v;
+ if(v==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;
  document.querySelectorAll('.theme-sw').forEach(b=>{const on=b.dataset.themeChoice===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
- const bg={light:'#f6f5f4',dark:'#191919',sepia:'#f6f1e7',forest:'#f2f5f0',ocean:'#1a2733',dracula:'#21222c'}[v]
-  ||(matchMedia('(prefers-color-scheme:dark)').matches?'#191919':'#f6f5f4');
- const tc=$('themeColor');if(tc)tc.content=bg;
+ syncThemeColor();
  try{localStorage.setItem(THEME_KEY,v)}catch(e){}
 }
+// 風格：6 風格（移植 LifeHub），與主題明暗正交；預設 minimal（現行 Notion）
+const STYLE_KEY='stock-style';
+const STYLE_VALUES=['cute','tech','literary','industrial','minimal','retro'];
+function applyStyle(v){
+ if(!STYLE_VALUES.includes(v))v='minimal';
+ document.documentElement.dataset.style=v;
+ document.querySelectorAll('[data-style-option]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.styleOption===v)));
+ syncThemeColor();
+ try{localStorage.setItem(STYLE_KEY,v)}catch(e){}
+}
+(function(){let v='minimal';try{v=localStorage.getItem(STYLE_KEY)||'minimal'}catch(e){};applyStyle(v)})();
+$('styleToggle').addEventListener('click',e=>{e.stopPropagation();
+ const menu=$('styleMenu'),open=menu.hidden;menu.hidden=!open;
+ $('styleToggle').setAttribute('aria-expanded',String(open))});
+document.querySelectorAll('[data-style-option]').forEach(b=>b.addEventListener('click',()=>{
+ applyStyle(b.dataset.styleOption);$('styleMenu').hidden=true;
+ $('styleToggle').setAttribute('aria-expanded','false')}));
+document.addEventListener('click',e=>{const menu=$('styleMenu');
+ if(!menu.hidden&&!e.target.closest('.style-switcher')){menu.hidden=true;
+  $('styleToggle').setAttribute('aria-expanded','false')}});
+document.addEventListener('keydown',e=>{const menu=$('styleMenu');
+ if(e.key==='Escape'&&!menu.hidden){menu.hidden=true;
+  $('styleToggle').setAttribute('aria-expanded','false');$('styleToggle').focus()}});
 (function(){let v='system';try{v=localStorage.getItem(THEME_KEY)||localStorage.getItem('stock-theme')||localStorage.getItem('diff-theme')||'system'}catch(e){};window.addEventListener('DOMContentLoaded',()=>applyTheme(v))})();
 document.querySelectorAll('.theme-sw').forEach(b=>b.addEventListener('click',()=>applyTheme(b.dataset.themeChoice)));
 // events
