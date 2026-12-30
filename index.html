@@ -743,4 +743,6 @@ loadWatchlist().then(()=>Promise.allSettled([loadHistory(),loadUniverse()])).the
  if(pendingHash){const p=pendingHash;pendingHash=null;
   if(FIN[p.mk]){await loadMarkets();if(M[p.code]){curKey=p.code;finDetail(p.code)}}
   else if(S[p.mk+p.code]){curKey=p.mk+p.code;detail(p.mk+p.code)}}});
-</script></body></html>
+</script><style>.pwa-reload-btn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
+<script>if(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches){var reloadBtn=document.createElement("button");reloadBtn.type="button";reloadBtn.className="pwa-reload-btn";reloadBtn.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';reloadBtn.setAttribute("aria-label","重新整理");reloadBtn.title="重新整理";reloadBtn.addEventListener("click",function(){location.reload();});document.body.appendChild(reloadBtn);}</script>
+</body></html>
