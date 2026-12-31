@@ -245,7 +245,29 @@ th button.sort{background:none;border:0;padding:0;color:inherit;font:inherit;cur
 th button.sort:hover{color:var(--tx)}
 tr.r:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body>
+</style><link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3)" href="splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3)" href="splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3)" href="splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3)" href="splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3)" href="splash-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2)" href="splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2)" href="splash-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width:768px) and (device-height:1024px) and (-webkit-device-pixel-ratio:2)" href="splash-1536x2048.png">
+<style>
+#splash{position:fixed;inset:0;z-index:9999;background:#191919;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#splash .splash-logo{position:relative;width:38vmin;height:38vmin}
+#splash img{width:100%;height:100%;border-radius:22%;animation:splash-pop 1s cubic-bezier(.2,1.5,.35,1) both}
+#splash .splash-ring{position:absolute;inset:-6%;border:3px solid #f59e0b;border-radius:28%;opacity:0;animation:splash-ring 1s ease-out .15s both}
+#splash .splash-name{font:700 26px "Noto Sans TC",sans-serif;color:#fbbf24;letter-spacing:2px;opacity:0;animation:splash-name .6s ease-out .35s both}
+#splash.bye{transition:opacity .3s;opacity:0;pointer-events:none}
+@keyframes splash-pop{0%{transform:scale(.55) rotate(-4deg);opacity:0}45%{transform:scale(1.12) rotate(1.5deg);opacity:1}70%{transform:scale(.96) rotate(0)}100%{transform:scale(1);opacity:1}}
+@keyframes splash-ring{0%{transform:scale(.8);opacity:.7}100%{transform:scale(1.18);opacity:0}}
+@keyframes splash-name{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#splash img,#splash .splash-ring,#splash .splash-name{animation:none;opacity:1}}
+</style>
+</head><body>
+<div id="splash" aria-hidden="true"><div class="splash-logo"><div class="splash-ring"></div><img src="icon-512.png" alt=""></div><div class="splash-name">金融資訊</div></div>
+<script>(function(){var el=document.getElementById("splash");var standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;var seen=false;try{seen=sessionStorage.getItem("stock-splash")==="1"&&sessionStorage.getItem("stock-splash-force")!=="1";sessionStorage.setItem("stock-splash","1");sessionStorage.removeItem("stock-splash-force")}catch(e){}if(!standalone||seen){el.remove();return}el.style.display="flex";setTimeout(function(){el.classList.add("bye");setTimeout(function(){el.remove()},300)},1150)})();</script>
 <header>
  <div class="wrap">
   <div class="bar">
@@ -744,5 +766,5 @@ loadWatchlist().then(()=>Promise.allSettled([loadHistory(),loadUniverse()])).the
   if(FIN[p.mk]){await loadMarkets();if(M[p.code]){curKey=p.code;finDetail(p.code)}}
   else if(S[p.mk+p.code]){curKey=p.mk+p.code;detail(p.mk+p.code)}}});
 </script><style>.pwa-reload-btn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
-<script>if(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches){var reloadBtn=document.createElement("button");reloadBtn.type="button";reloadBtn.className="pwa-reload-btn";reloadBtn.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';reloadBtn.setAttribute("aria-label","重新整理");reloadBtn.title="重新整理";reloadBtn.addEventListener("click",function(){location.reload();});document.body.appendChild(reloadBtn);}</script>
+<script>if(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches){var reloadBtn=document.createElement("button");reloadBtn.type="button";reloadBtn.className="pwa-reload-btn";reloadBtn.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';reloadBtn.setAttribute("aria-label","重新整理");reloadBtn.title="重新整理";reloadBtn.addEventListener("click",function(){try{sessionStorage.setItem("stock-splash-force","1")}catch(e){}location.reload();});document.body.appendChild(reloadBtn);}</script>
 </body></html>
