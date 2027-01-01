@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" id="themeColor" content="#f6f5f4">
-<script src="boot-1.js?v=20270101a"></script>
+<script src="boot-1.js?v=20270101b"></script>
 <title>金融資訊儀表板</title>
 <meta name="description" content="一頁掌握台股、美股與全球市場：熱門排行、自選股、三大法人、K 線、匯率、加密貨幣與行事曆，資料由 GitHub Actions 自動更新。">
 <meta property="og:type" content="website">
@@ -23,7 +23,7 @@
 /* ───────── 設計代幣（Notion 風格；主題名稱與其他站共用，請勿改名。漲跌色 --up/--dn 為既有值，不隨風格調整） ─────────
    淺色：暖白紙感 surface #f6f5f4 / canvas #fff / hairline #e5e3df / charcoal #37352f / primary 紫 #5645d4
    深色：Notion 深灰 #191919（非純黑）/ 卡片 #202020 / 柔和表面 #2c2c2c；其餘主題保留色相、同步柔和表面與邊框 */
-:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;
+:root{box-sizing:border-box;color-scheme:light;
  --bg:#f6f5f4;--card:#fff;--tx:#37352f;--mu:#5d5b54;--bd:#e5e3df;--gut:#f0eeec;--ac:#5645d4;--up:#c2453f;--dn:#3b8c6a;--prifg:#fff;
  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,-apple-system,sans-serif;--pad:clamp(16px,3vw,40px);
  /* 統一設計代幣（與 trip-planner / Tools / game 同名，映射本站短名） */
@@ -81,7 +81,7 @@ html[data-style=industrial] .sec h2{padding-top:24px}
 /* ───────── 基礎 ───────── */
 *{box-sizing:border-box}
 html{scroll-padding-top:env(safe-area-inset-top,0px);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased;transition:background-color .15s,color .15s}
+body{margin:0;padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg);color:var(--tx);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased;transition:background-color .15s,color .15s}
 button,input,select{font:inherit;color:var(--tx)}
 select{border:var(--bdw) solid var(--bd);background:var(--bg);border-radius:var(--radius-md);padding:7px 12px}
 .mu{color:var(--mu)}
@@ -100,8 +100,9 @@ a:hover{text-decoration:underline;text-underline-offset:2px}
 .chip.on{background:var(--pri);border-color:var(--pri);color:var(--prifg)}
 
 /* ───────── 頂部列 ───────── */
-header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--card);border-bottom:1px solid var(--bd)}
-@supports (backdrop-filter:blur(8px)){header{background:color-mix(in srgb,var(--card) 90%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}}
+/* PWA viewport-fit=cover：頂欄貼齊螢幕頂（top:0），以 padding-top 避開狀態列/動態島，
+   不透明背景延伸覆蓋 safe-area，捲動時內容不穿入狀態列底下；桌面 env=0 不受影響 */
+header{position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top,0px);background:var(--card);border-bottom:1px solid var(--bd)}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 0 4px}
 h1{margin:0 8px 0 0;font-size:18px;font-weight:600;letter-spacing:-.01em}
 .seg{display:inline-flex;gap:2px;padding:3px;background:var(--gut);border-radius:calc(var(--radius-md) + 3px)}
@@ -275,7 +276,7 @@ html[data-style] input:not([type=hidden]):not([type=checkbox]):not([type=radio])
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 </style></head><body>
 <div id="splash" aria-hidden="true"><div class="splash-logo"><div class="splash-ring"></div><img src="icon-512.png" alt=""></div><div class="splash-name">金融資訊</div></div>
-<script src="boot-2.js?v=20270101a"></script>
+<script src="boot-2.js?v=20270101b"></script>
 <header>
  <div class="wrap">
   <div class="bar">
@@ -294,6 +295,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </div>
 <main id="main"></main>
 <div id="ov"><div id="md" role="dialog" aria-modal="true" aria-label="詳細資訊"></div></div>
-<script src="boot-3.js?v=20270101a"></script><style>.pwa-reload-btn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
-<script src="boot-4.js?v=20270101a"></script>
+<script src="boot-3.js?v=20270101b"></script><style>.pwa-reload-btn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
+<script src="boot-4.js?v=20270101b"></script>
 </body></html>
