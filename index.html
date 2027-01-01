@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" id="themeColor" content="#f6f5f4">
-<script src="boot-1.js?v=20270101b"></script>
+<script src="boot-1.js?v=20270101c"></script>
 <title>金融資訊儀表板</title>
 <meta name="description" content="一頁掌握台股、美股與全球市場：熱門排行、自選股、三大法人、K 線、匯率、加密貨幣與行事曆，資料由 GitHub Actions 自動更新。">
 <meta property="og:type" content="website">
@@ -195,8 +195,11 @@ tr.r:hover{background:color-mix(in srgb,var(--tx) 5%,transparent)}
 
 /* ───────── 個股詳細頁 ───────── */
 #ov{position:fixed;inset:0;display:none;z-index:10;overflow:auto;overscroll-behavior:contain;background:rgba(15,15,15,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
-#md{background:var(--card);max-width:880px;margin:max(4vh,env(safe-area-inset-top,0px)) auto 4vh;padding:28px 32px 32px;border:var(--bdw) solid var(--bd);border-radius:var(--radius-xl);box-shadow:0 16px 48px -8px rgba(15,15,15,.16)}
-.mh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#md{background:var(--card);max-width:880px;margin:max(4vh,env(safe-area-inset-top,0px)) auto 4vh;padding:0 32px 32px;border:var(--bdw) solid var(--bd);border-radius:var(--radius-xl);box-shadow:0 16px 48px -8px rgba(15,15,15,.16)}
+/* 標題列 sticky 貼捲動區頂（#ov）：box 不留 padding-top 給標題上方，
+   標題列不透明背景擋住捲動內容，不從標題上方露出；手機全屏時
+   padding-top 再加 safe-area，背景延伸覆蓋狀態列區（見下方 media） */
+.mh{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 -32px;padding:28px 32px 12px;background:var(--card);border-radius:var(--radius-xl) var(--radius-xl) 0 0}
 .mt{font-size:18px;font-weight:600}
 .px{margin:12px 0 20px;font-size:36px;font-weight:600;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .px small{margin-left:8px;font-size:15px;font-weight:500;letter-spacing:0}
@@ -228,8 +231,11 @@ canvas{display:block;width:100%;height:340px}
  th,td{padding-left:8px;padding-right:8px}
 }
 @media (max-width:640px){
- /* 手機全屏 sheet 貼齊螢幕邊，圓角刻意 0 */
- #md{min-height:100%;margin:env(safe-area-inset-top,0px) 0 0;padding:20px 16px 32px;border:0;border-radius:0}
+ /* 手機全屏 sheet 貼齊螢幕頂（原 margin-top 留 safe-area 空白，捲動
+    內容會從標題上方穿進狀態列區）；safe-area 併入 sticky 標題列
+    padding-top，標題列背景延伸到最頂，圓角刻意 0 */
+ #md{min-height:100%;margin:0;padding:0 16px calc(32px + env(safe-area-inset-bottom,0px));border:0;border-radius:0}
+ .mh{margin:0 -16px;padding:calc(20px + env(safe-area-inset-top,0px)) 16px 12px;border-radius:0}
  .px{font-size:30px}
  .rg small{margin-left:0;width:100%}
 }
@@ -276,7 +282,7 @@ html[data-style] input:not([type=hidden]):not([type=checkbox]):not([type=radio])
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 </style></head><body>
 <div id="splash" aria-hidden="true"><div class="splash-logo"><div class="splash-ring"></div><img src="icon-512.png" alt=""></div><div class="splash-name">金融資訊</div></div>
-<script src="boot-2.js?v=20270101b"></script>
+<script src="boot-2.js?v=20270101c"></script>
 <header>
  <div class="wrap">
   <div class="bar">
@@ -295,6 +301,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </div>
 <main id="main"></main>
 <div id="ov"><div id="md" role="dialog" aria-modal="true" aria-label="詳細資訊"></div></div>
-<script src="boot-3.js?v=20270101b"></script><style>.pwa-reload-btn{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
-<script src="boot-4.js?v=20270101b"></script>
+<script src="boot-3.js?v=20270101c"></script><style>.pwa-reload-btn{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
+<script src="boot-4.js?v=20270101c"></script>
 </body></html>
