@@ -214,7 +214,10 @@ class TestLiveFrequency(unittest.TestCase):
             self.assertTrue(60 < len(p) < 140)  # 大致均分
 
     def test_frontend_merges_shard_files(self):
-        html = open(os.path.join(os.path.dirname(__file__), "..", "index.html"), encoding="utf-8").read()
+        # CSP 收緊後前端 JS 在 boot-*.js，連同 index.html 一起檢查
+        root = os.path.join(os.path.dirname(__file__), "..")
+        html = "".join(open(os.path.join(root, f), encoding="utf-8").read()
+                       for f in ["index.html"] + sorted(x for x in os.listdir(root) if x.startswith("boot-") and x.endswith(".js")))
         for needle in ("'live-0.json','live-1.json','live-2.json'", "SHARD_RETRY", "d.data[k].ft"):
             self.assertIn(needle, html)
 
@@ -244,8 +247,9 @@ class TestLiveFrequency(unittest.TestCase):
             fd.OUT = old_out
 
     def test_frontend_poll_and_cache_bucket(self):
-        with open(os.path.join(os.path.dirname(__file__), "..", "index.html"), encoding="utf-8") as f:
-            html = f.read()
+        root = os.path.join(os.path.dirname(__file__), "..")
+        html = "".join(open(os.path.join(root, f), encoding="utf-8").read()
+                       for f in ["index.html"] + sorted(x for x in os.listdir(root) if x.startswith("boot-") and x.endswith(".js")))
         self.assertIn("getJSON(f,5e3)", html)
         self.assertIn("10 個 tick × 1 秒 = 10 秒", html)
         self.assertIn("x.ft<UT", html)
