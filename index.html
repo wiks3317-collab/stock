@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" id="themeColor" content="#f6f5f4">
-<script src="boot-1.js?v=20270101e"></script>
+<script src="boot-1.js?v=20270102a"></script>
 <title>金融資訊儀表板</title>
 <meta name="description" content="一頁掌握台股、美股與全球市場：熱門排行、自選股、三大法人、K 線、匯率、加密貨幣與行事曆，資料由 GitHub Actions 自動更新。">
 <meta property="og:type" content="website">
@@ -290,9 +290,32 @@ html[data-style] .chip.live{min-height:28px}
 html[data-style] th button.sort{min-height:24px}
 html[data-style] input:not([type=hidden]):not([type=checkbox]):not([type=radio]),html[data-style] select,html[data-style] textarea{border-radius:var(--radius-input);border-width:1px;min-height:44px}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+/* ===== 間距標準統一（2027-01-02）=====
+   容器 margin auto 置中、內容靠左；手機頁邊距 14、桌面（>=761px）24；
+   方塊內距 16、方塊間距 14；主要按鈕/輸入框 44、次要 chip 38。
+   小控制項排除（維持原尺寸，不套 44）：主題色點 .theme-sw 16px（粗指標 20px）、
+   風格鈕 .style-toggle-btn 32px、收藏星號 .star、表頭排序鈕 th .sort、
+   即時更新 .chip.live、分類/頁籤 chip（自身 padding 決定高度）。
+   不動：六風格 radius、1px 框線、focus 2px、Noto Sans TC、右下 reload 48px、
+   safe-area、touch-action、個股 modal #md/#ov。 */
+:root{--space-page:14px;--space-card:16px;--space-section:14px;--space-gap:8px;--space-gap-lg:12px;--btn-h:44px;--btn-h-sm:38px;--input-h:44px;--pad:var(--space-page)}
+.wrap,main{margin-left:auto;margin-right:auto;text-align:left}
+main{padding-top:var(--space-section)}
+.sec{margin-bottom:var(--space-section)}
+.industry-grid{gap:var(--space-section)}
+.sec h2{padding:var(--space-card) var(--space-card) var(--space-gap)}
+th:first-child,td:first-child{padding-left:var(--space-card)}
+th:last-child,td:last-child{padding-right:var(--space-card)}
+.empty{padding:var(--space-gap) var(--space-card) var(--space-card)}
+.note,.data-banner{padding:var(--space-card)}
+.row{gap:var(--space-gap)}
+.bar{gap:var(--space-gap-lg)}
+html[data-style] .chip{min-height:var(--btn-h-sm)}
+html[data-style] input:not([type=hidden]):not([type=checkbox]):not([type=radio]),html[data-style] select,html[data-style] textarea{min-height:var(--input-h)}
+@media (min-width:761px){:root{--pad:24px}}
 </style></head><body>
 <div id="splash" aria-hidden="true"><div class="splash-logo"><div class="splash-ring"></div><img src="icon-512.png" alt=""></div><div class="splash-name">金融資訊</div></div>
-<script src="boot-2.js?v=20270101e"></script>
+<script src="boot-2.js?v=20270102a"></script>
 <header>
  <div class="wrap">
   <div class="bar">
@@ -311,6 +334,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </div>
 <main id="main"></main>
 <div id="ov"><div id="md" role="dialog" aria-modal="true" aria-label="詳細資訊"></div></div>
-<script src="boot-3.js?v=20270101e"></script><style>.pwa-reload-btn{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
-<script src="boot-4.js?v=20270101e"></script>
+<script src="boot-3.js?v=20270102a"></script><style>.pwa-reload-btn{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:48px;height:48px;border-radius:14px;border:1px solid rgba(0,0,0,.15);background:rgba(255,255,255,.94);color:#333;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}.pwa-reload-btn svg{display:block}</style>
+<script src="boot-4.js?v=20270102a"></script>
 </body></html>
